@@ -206,10 +206,11 @@ namespace System.Net.Http
 
                         if (HttpTelemetry.Log.IsEnabled()) HttpTelemetry.Log.RequestContentStart();
 
-                        ValueTask vt = _request.Content.InternalCopyToAsync(writeStream, context: null, _requestBodyCancellationSource.Token);
-                        if (vt.IsCompleted)
+                        Task task = _request.Content.CopyToAsync(writeStream, context: null);
+                        //ValueTask vt = _request.Content.InternalCopyToAsync(writeStream, context: null, _requestBodyCancellationSource.Token);
+                        if (task.IsCompleted)
                         {
-                            vt.GetAwaiter().GetResult();
+                            task.GetAwaiter().GetResult();
                         }
                         else
                         {
@@ -218,7 +219,9 @@ namespace System.Net.Http
                                 linkedRegistration = RegisterRequestBodyCancellation(cancellationToken);
                             }
 
-                            await vt.ConfigureAwait(false);
+                            // TODO - does cancellation work here?
+
+                            await task.ConfigureAwait(false);
                         }
 
                         if (writeStream.BytesWritten < writeStream.ContentLength)
@@ -337,12 +340,12 @@ namespace System.Net.Http
                 // returning, just in case this object is pooled and potentially reused for another operation in the future.
                 TaskCompletionSource<bool> waiter = _expect100ContinueWaiter!;
                 using (cancellationToken.UnsafeRegister(static s => ((TaskCompletionSource<bool>)s!).TrySetResult(false), waiter))
-                await using (new Timer(static s =>
+                using (new Timer(static s =>
                 {
                     var thisRef = (Http2Stream)s!;
                     if (NetEventSource.Log.IsEnabled()) thisRef.Trace($"100-Continue timer expired.");
                     thisRef._expect100ContinueWaiter?.TrySetResult(true);
-                }, this, _connection._pool.Settings._expect100ContinueTimeout, Timeout.InfiniteTimeSpan).ConfigureAwait(false))
+                }, this, _connection._pool.Settings._expect100ContinueTimeout, Timeout.InfiniteTimeSpan))
                 {
                     bool shouldSendContent = await waiter.Task.ConfigureAwait(false);
                     // By now, either we got a response from the server or the timer expired or cancellation was requested.

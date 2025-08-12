@@ -34,24 +34,20 @@ namespace System.Net.Http
 
         public long Id { get; } = Interlocked.Increment(ref s_connectionCounter);
 
-        public Activity? ConnectionSetupActivity { get; private set; }
-
         public HttpConnectionBase(HttpConnectionPool pool)
         {
             Debug.Assert(pool != null);
             _pool = pool!;
         }
 
-        public HttpConnectionBase(HttpConnectionPool pool, Activity? connectionSetupActivity, IPEndPoint? remoteEndPoint)
+        public HttpConnectionBase(HttpConnectionPool pool, IPEndPoint? remoteEndPoint)
             : this(pool)
         {
-            MarkConnectionAsEstablished(connectionSetupActivity, remoteEndPoint);
+            MarkConnectionAsEstablished(remoteEndPoint);
         }
 
-        protected void MarkConnectionAsEstablished(Activity? connectionSetupActivity, IPEndPoint? remoteEndPoint)
+        protected void MarkConnectionAsEstablished(IPEndPoint? remoteEndPoint)
         {
-            ConnectionSetupActivity = connectionSetupActivity;
-
             _idleSinceTickCount = _creationTickCount;
 
             if (HttpTelemetry.Log.IsEnabled())
@@ -104,7 +100,9 @@ namespace System.Net.Http
                     cache = lastValue = descriptor.GetHeaderValue(value, encoding);
                 }
                 Debug.Assert(cache is not null);
+#pragma warning disable CS8777 // Parameter must have a non-null value when exiting.
                 return lastValue;
+#pragma warning restore CS8777 // Parameter must have a non-null value when exiting.
             }
         }
 

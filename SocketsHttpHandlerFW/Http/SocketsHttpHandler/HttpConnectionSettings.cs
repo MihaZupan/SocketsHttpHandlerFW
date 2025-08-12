@@ -3,7 +3,6 @@
 
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Diagnostics.Metrics;
 using System.IO;
 using System.Net.Security;
 using System.Runtime.Versioning;
@@ -36,8 +35,6 @@ namespace System.Net.Http
 
         internal HeaderEncodingSelector<HttpRequestMessage>? _requestHeaderEncodingSelector;
         internal HeaderEncodingSelector<HttpRequestMessage>? _responseHeaderEncodingSelector;
-
-        internal DistributedContextPropagator? _activityHeadersPropagator = DistributedContextPropagator.Current;
 
         internal bool _enableMultipleHttp2Connections;
 
@@ -74,7 +71,6 @@ namespace System.Net.Http
                 _connectCallback = _connectCallback,
                 _plaintextStreamFilter = _plaintextStreamFilter,
                 _initialHttp2StreamWindowSize = _initialHttp2StreamWindowSize,
-                _activityHeadersPropagator = _activityHeadersPropagator,
                 _impersonationLevel = _impersonationLevel,
             };
 

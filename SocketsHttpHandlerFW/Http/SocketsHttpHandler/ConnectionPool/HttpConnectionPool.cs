@@ -191,7 +191,7 @@ namespace System.Net.Http
 
                     return response!;
                 }
-                catch (HttpRequestException e) when (e.AllowRetry == RequestRetryType.RetryOnConnectionFailure)
+                catch (HttpRequestExceptionEx e) when (e.AllowRetry == RequestRetryType.RetryOnConnectionFailure)
                 {
                     Debug.Assert(retryCount >= 0 && retryCount <= MaxConnectionFailureRetries);
 
@@ -232,52 +232,34 @@ namespace System.Net.Http
             }
         }
 
-        private async ValueTask<(Stream, TransportContext?, Activity?)> ConnectAsync(HttpRequestMessage request, bool async, CancellationToken cancellationToken)
+        private async ValueTask<(Stream, TransportContext?)> ConnectAsync(HttpRequestMessage request, bool async, CancellationToken cancellationToken)
         {
             Stream? stream = null;
-            Exception? exception = null;
             TransportContext? transportContext = null;
 
-            Activity? activity = ConnectionSetupDistributedTracing.StartConnectionSetupActivity(IsSecure, _telemetryServerAddress, OriginAuthority.Port);
-
-            try
+            switch (_kind)
             {
-                switch (_kind)
-                {
-                    case HttpConnectionKind.Http:
-                    case HttpConnectionKind.Https:
-                        stream = await ConnectToTcpHostAsync(_originAuthority.IdnHost, _originAuthority.Port, request, async, cancellationToken).ConfigureAwait(false);
-                        break;
-                }
-
-                Debug.Assert(stream != null);
-
-                if (IsSecure)
-                {
-                    SslStream? sslStream = stream as SslStream;
-                    if (sslStream == null)
-                    {
-                        sslStream = await ConnectHelper.EstablishSslConnectionAsync(GetSslOptionsForRequest(request), request, async, stream, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    transportContext = sslStream.TransportContext;
-                    stream = sslStream;
-                }
-            }
-            catch (Exception ex) when (activity is not null)
-            {
-                exception = ex;
-                throw;
-            }
-            finally
-            {
-                if (activity is not null)
-                {
-                    ConnectionSetupDistributedTracing.StopConnectionSetupActivity(activity, exception, remoteEndPoint);
-                }
+                case HttpConnectionKind.Http:
+                case HttpConnectionKind.Https:
+                    stream = await ConnectToTcpHostAsync(_originAuthority.IdnHost, _originAuthority.Port, request, async, cancellationToken).ConfigureAwait(false);
+                    break;
             }
 
-            return (stream, transportContext, activity)!;
+            Debug.Assert(stream != null);
+
+            if (IsSecure)
+            {
+                SslStream? sslStream = stream as SslStream;
+                if (sslStream == null)
+                {
+                    sslStream = await ConnectHelper.EstablishSslConnectionAsync(OriginAuthority.HostValue, request, async, stream!, cancellationToken).ConfigureAwait(false);
+                }
+
+                transportContext = sslStream.TransportContext;
+                stream = sslStream;
+            }
+
+            return (stream, transportContext)!;
         }
 
         private async ValueTask<Stream> ConnectToTcpHostAsync(string host, int port, HttpRequestMessage initialRequest, bool async, CancellationToken cancellationToken)

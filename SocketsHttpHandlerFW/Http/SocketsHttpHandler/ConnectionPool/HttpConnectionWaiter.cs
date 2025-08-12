@@ -29,27 +29,18 @@ namespace System.Net.Http
         {
             long startingTimestamp = Stopwatch.GetTimestamp();
 
-            using Activity? waitForConnectionActivity = ConnectionSetupDistributedTracing.StartWaitForConnectionActivity(pool.OriginAuthority);
             try
             {
                 return await WaitWithCancellationAsync(requestCancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (waitForConnectionActivity is not null)
-            {
-                ConnectionSetupDistributedTracing.ReportError(waitForConnectionActivity, ex);
-                throw;
             }
             finally
             {
                 if (HttpTelemetry.Log.IsEnabled())
                 {
-                    TimeSpan duration = Stopwatch.GetElapsedTime(startingTimestamp);
+                    TimeSpan duration = TimeSpan.FromSeconds((Stopwatch.GetTimestamp() - startingTimestamp) / (double)Stopwatch.Frequency);
                     int versionMajor = 2;
 
-                    if (HttpTelemetry.Log.IsEnabled())
-                    {
-                        HttpTelemetry.Log.RequestLeftQueue(versionMajor, duration);
-                    }
+                    HttpTelemetry.Log.RequestLeftQueue(versionMajor, duration);
                 }
             }
         }

@@ -4,7 +4,6 @@
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
-using System.Diagnostics.Metrics;
 using System.IO;
 using System.Net.Security;
 using System.Runtime.ExceptionServices;
@@ -338,22 +337,6 @@ namespace System.Net.Http
             {
                 CheckDisposedOrStarted();
                 _settings._responseHeaderEncodingSelector = value;
-            }
-        }
-
-        /// <summary>
-        /// Gets or sets the <see cref="DistributedContextPropagator"/> to use when propagating the distributed trace and context.
-        /// Use <see langword="null"/> to disable propagation.
-        /// Defaults to <see cref="DistributedContextPropagator.Current"/>.
-        /// </summary>
-        [CLSCompliant(false)]
-        public DistributedContextPropagator? ActivityHeadersPropagator
-        {
-            get => _settings._activityHeadersPropagator;
-            set
-            {
-                CheckDisposedOrStarted();
-                _settings._activityHeadersPropagator = value;
             }
         }
 

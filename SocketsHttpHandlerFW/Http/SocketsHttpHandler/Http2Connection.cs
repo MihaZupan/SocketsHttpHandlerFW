@@ -6,8 +6,10 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Net.Http.Headers;
 using System.Net.Http.HPack;
+using System.Net.Http.QPack;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text;
@@ -33,10 +35,6 @@ namespace System.Net.Http
         // ProcessIncomingFramesAsync and ProcessOutgoingFramesAsync are responsible for disposing/returning their respective buffers.
         private ArrayBuffer _incomingBuffer;
         private ArrayBuffer _outgoingBuffer;
-
-        /// <summary>Reusable array used to get the values for each header being written to the wire.</summary>
-        [ThreadStatic]
-        private static string[]? t_headerValues;
 
         private readonly HPackDecoder _hpackDecoder;
 
@@ -133,8 +131,8 @@ namespace System.Net.Http
         private long _keepAlivePingTimeoutTimestamp;
         private volatile KeepAliveState _keepAliveState;
 
-        public Http2Connection(HttpConnectionPool pool, Stream stream, Activity? connectionSetupActivity, IPEndPoint? remoteEndPoint)
-            : base(pool, connectionSetupActivity, remoteEndPoint)
+        public Http2Connection(HttpConnectionPool pool, Stream stream, IPEndPoint? remoteEndPoint)
+            : base(pool, remoteEndPoint)
         {
             _stream = stream;
 
@@ -1409,20 +1407,23 @@ namespace System.Net.Http
 
             HeaderEncodingSelector<HttpRequestMessage>? encodingSelector = _pool.Settings._requestHeaderEncodingSelector;
 
-            ref string[]? tmpHeaderValuesArray = ref t_headerValues;
+            int headerListSize = 0;
 
-            ReadOnlySpan<HeaderEntry> entries = headers.GetEntries();
-            int headerListSize = entries.Length * HeaderField.RfcOverhead;
-
-            foreach (HeaderEntry header in entries)
+            foreach (var header in headers)
             {
-                int headerValuesCount = HttpHeaders.GetStoreValuesIntoStringArray(header.Key, header.Value, ref tmpHeaderValuesArray);
-                Debug.Assert(headerValuesCount > 0, "No values for header??");
-                ReadOnlySpan<string> headerValues = tmpHeaderValuesArray.AsSpan(0, headerValuesCount);
+                headerListSize += HeaderField.RfcOverhead;
 
-                Encoding? valueEncoding = encodingSelector?.Invoke(header.Key.Name, request);
+                if (!HeaderDescriptor.TryGet(header.Key, out HeaderDescriptor key))
+                {
+                    Debug.Fail("Invalid header?");
+                    continue;
+                }
 
-                KnownHeader? knownHeader = header.Key.KnownHeader;
+                ReadOnlySpan<string> headerValues = header.Value as string[] ?? header.Value.ToArray();
+
+                Encoding? valueEncoding = encodingSelector?.Invoke(key.Name, request);
+
+                KnownHeader? knownHeader = key.KnownHeader;
                 if (knownHeader != null)
                 {
                     // The Host header is not sent for HTTP2 because we send the ":authority" pseudo-header instead
@@ -1452,7 +1453,7 @@ namespace System.Net.Http
                         // For all other known headers, send them via their pre-encoded name and the associated value.
                         WriteBytes(knownHeader.Http2EncodedName, ref headerBuffer);
 
-                        byte[]? separator = headerValues.Length > 1 ? header.Key.SeparatorBytes : null;
+                        byte[]? separator = headerValues.Length > 1 ? key.SeparatorBytes : null;
 
                         WriteLiteralHeaderValues(headerValues, separator, valueEncoding, ref headerBuffer);
                     }
@@ -1460,11 +1461,16 @@ namespace System.Net.Http
                 else
                 {
                     // The header is not known: fall back to just encoding the header name and value(s).
-                    WriteLiteralHeader(header.Key.Name, headerValues, valueEncoding, ref headerBuffer);
+                    WriteLiteralHeader(key.Name, headerValues, valueEncoding, ref headerBuffer);
                 }
             }
 
             return headerListSize;
+        }
+
+        private static bool MustHaveRequestBody(string method)
+        {
+            return method is not ("GET" or "OPTIONS" or "DELETE" or "CONNECT" or "HEAD");
         }
 
         private void WriteHeaders(HttpRequestMessage request, ref ArrayBuffer headerBuffer)
@@ -1509,7 +1515,7 @@ namespace System.Net.Http
             {
                 // Write out Content-Length: 0 header to indicate no body,
                 // unless this is a method that never has a body.
-                if (request.Method.MustHaveRequestBody)
+                if (MustHaveRequestBody(request.Method.Method))
                 {
                     WriteBytes(KnownHeaders.ContentLength.Http2EncodedName, ref headerBuffer);
                     WriteLiteralHeaderValue("0", valueEncoding: null, ref headerBuffer);
@@ -1947,7 +1953,6 @@ namespace System.Net.Http
         {
             Debug.Assert(!_pool.HasSyncObjLock);
             if (NetEventSource.Log.IsEnabled()) Trace($"Sending request: {request}");
-            if (ConnectionSetupActivity is not null) ConnectionSetupDistributedTracing.AddConnectionLinkToRequestActivity(ConnectionSetupActivity);
 
             try
             {

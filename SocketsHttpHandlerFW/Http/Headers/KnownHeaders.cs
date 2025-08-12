@@ -632,7 +632,7 @@ namespace System.Net.Http.Headers
 
         public static KnownHeader? TryGetKnownHeader(string name)
         {
-            KnownHeader? candidate = GetCandidate<char>(name);
+            KnownHeader? candidate = GetCandidate(name);
             if (candidate != null && StringComparer.OrdinalIgnoreCase.Equals(name, candidate.Name))
             {
                 return candidate;

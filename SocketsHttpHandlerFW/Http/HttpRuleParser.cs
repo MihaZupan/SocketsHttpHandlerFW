@@ -21,7 +21,7 @@ namespace System.Net.Http
             }
         }
 
-        internal static Encoding DefaultHttpEncoding => Encoding.Latin1;
+        internal static readonly Encoding DefaultHttpEncoding = Encoding.GetEncoding(28591);
 
         internal static bool IsToken(ReadOnlySpan<char> input)
         {

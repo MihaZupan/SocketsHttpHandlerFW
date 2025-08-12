@@ -45,10 +45,6 @@ namespace System.Net.Http
         private readonly IWebProxy? _proxy;
         private readonly ICredentials? _proxyCredentials;
 
-#if !ILLUMOS && !SOLARIS
-        private NetworkChangeCleanup? _networkChangeCleanup;
-#endif
-
         /// <summary>
         /// Keeps track of whether or not the cleanup timer is running. It helps us avoid the expensive
         /// <see cref="ConcurrentDictionary{TKey,TValue}.IsEmpty"/> call.
@@ -238,10 +234,6 @@ namespace System.Net.Http
             {
                 pool.Value.Dispose();
             }
-
-#if !ILLUMOS && !SOLARIS
-            _networkChangeCleanup?.Dispose();
-#endif
         }
 
         /// <summary>Sets <see cref="_cleaningTimer"/> and <see cref="_timerIsRunning"/> based on the specified timeout.</summary>
@@ -294,11 +286,6 @@ namespace System.Net.Http
             {
                 pool.Value.HeartBeat();
             }
-        }
-
-        private static string GetIdentityIfDefaultCredentialsUsed(bool defaultCredentialsUsed)
-        {
-            return defaultCredentialsUsed ? CurrentUserIdentityProvider.GetIdentity() : string.Empty;
         }
 
         internal readonly struct HttpConnectionKey : IEquatable<HttpConnectionKey>
