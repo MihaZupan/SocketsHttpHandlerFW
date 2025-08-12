@@ -236,7 +236,7 @@ namespace System.Net.Http
                     _ = ProcessIncomingFramesAsync();
                 }
 
-                await _stream.WriteAsync(_outgoingBuffer.ActiveMemory, cancellationToken).ConfigureAwait(false);
+                await _outgoingBuffer.WriteAsync(_stream, cancellationToken).ConfigureAwait(false);
                 _rttEstimator.OnInitialSettingsSent();
                 _outgoingBuffer.ClearAndReturnBuffer();
             }
@@ -389,7 +389,7 @@ namespace System.Net.Http
             {
                 try
                 {
-                    await _stream.WriteAsync(_outgoingBuffer.ActiveMemory).ConfigureAwait(false);
+                    await _outgoingBuffer.WriteAsync(_stream).ConfigureAwait(false);
                 }
                 catch (Exception e)
                 {
@@ -411,11 +411,11 @@ namespace System.Net.Http
                 do
                 {
                     // Issue a zero-byte read to avoid potentially pinning the buffer while waiting for more data.
-                    await _stream.ReadAsync(Memory<byte>.Empty).ConfigureAwait(false);
+                    // await _stream.ReadAsync(Memory<byte>.Empty).ConfigureAwait(false);
 
                     _incomingBuffer.EnsureAvailableSpace(FrameHeader.Size);
 
-                    int bytesRead = await _stream.ReadAsync(_incomingBuffer.AvailableMemory).ConfigureAwait(false);
+                    int bytesRead = await _incomingBuffer.ReadAsync(_stream).ConfigureAwait(false);
                     _incomingBuffer.Commit(bytesRead);
                     if (bytesRead == 0)
                     {
@@ -458,9 +458,9 @@ namespace System.Net.Http
                 do
                 {
                     // Issue a zero-byte read to avoid potentially pinning the buffer while waiting for more data.
-                    await _stream.ReadAsync(Memory<byte>.Empty).ConfigureAwait(false);
+                    //await _stream.ReadAsync(Memory<byte>.Empty).ConfigureAwait(false);
 
-                    int bytesRead = await _stream.ReadAsync(_incomingBuffer.AvailableMemory).ConfigureAwait(false);
+                    int bytesRead = await _incomingBuffer.ReadAsync(_stream).ConfigureAwait(false);
                     _incomingBuffer.Commit(bytesRead);
                     if (bytesRead == 0) ThrowPrematureEOF(frameHeader.PayloadLength);
                 }
@@ -532,19 +532,19 @@ namespace System.Net.Http
                         do
                         {
                             // Issue a zero-byte read to avoid potentially pinning the buffer while waiting for more data.
-                            ValueTask<int> zeroByteReadTask = _stream.ReadAsync(Memory<byte>.Empty);
-                            if (!zeroByteReadTask.IsCompletedSuccessfully && _incomingBuffer.ActiveLength == 0)
-                            {
-                                // No data is available yet. Return the receive buffer back to the pool while we wait.
-                                _incomingBuffer.ClearAndReturnBuffer();
-                            }
-                            await zeroByteReadTask.ConfigureAwait(false);
+                            //ValueTask<int> zeroByteReadTask = _stream.ReadAsync(Memory<byte>.Empty);
+                            //if (!zeroByteReadTask.IsCompletedSuccessfully && _incomingBuffer.ActiveLength == 0)
+                            //{
+                            //    // No data is available yet. Return the receive buffer back to the pool while we wait.
+                            //    _incomingBuffer.ClearAndReturnBuffer();
+                            //}
+                            //await zeroByteReadTask.ConfigureAwait(false);
 
                             // While we only need FrameHeader.Size bytes to complete this read, it's better if we rent more
                             // to avoid multiple ReadAsync calls and resizes once we start copying the content.
                             _incomingBuffer.EnsureAvailableSpace(InitialConnectionBufferSize);
 
-                            int bytesRead = await _stream.ReadAsync(_incomingBuffer.AvailableMemory).ConfigureAwait(false);
+                            int bytesRead = await _incomingBuffer.ReadAsync(_stream).ConfigureAwait(false);
                             Debug.Assert(bytesRead >= 0);
                             _incomingBuffer.Commit(bytesRead);
                             if (bytesRead == 0)
@@ -1477,7 +1477,14 @@ namespace System.Net.Http
         {
             if (NetEventSource.Log.IsEnabled()) Trace("");
 
-            WriteBytes(request.Method.Http2EncodedBytes, ref headerBuffer);
+            byte[] methodBytes = request.Method.Method switch
+            {
+                "GET" => new byte[] { 0x80 | H2StaticTable.MethodGet },
+                "POST" => new byte[] { 0x80 | H2StaticTable.MethodPost },
+                _ => HPackEncoder.EncodeLiteralHeaderFieldWithoutIndexingToAllocatedArray(H2StaticTable.MethodGet, request.Method.Method)
+            };
+
+            WriteBytes(methodBytes, ref headerBuffer);
 
             WriteIndexedHeader(_pool.IsSecure ? H2StaticTable.SchemeHttps : H2StaticTable.SchemeHttp, ref headerBuffer);
 

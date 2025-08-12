@@ -3,8 +3,11 @@
 
 using System.Buffers;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace System.Net
 {
@@ -82,7 +85,7 @@ namespace System.Net
 
             byte[] bufferToReturn = _bytes;
             _bytes = Array.Empty<byte>();
-            ReturnBufferIfPooled(bufferToReturn);
+            ReturnBufferIfPooled(bufferToReturn!);
         }
 
         public int ActiveLength => _availableStart - _activeStart;
@@ -94,6 +97,16 @@ namespace System.Net
         public Span<byte> AvailableSpan => _bytes.AsSpan(_availableStart);
         public Memory<byte> AvailableMemory => _bytes.AsMemory(_availableStart);
         public Memory<byte> AvailableMemorySliced(int length) => new Memory<byte>(_bytes, _availableStart, length);
+
+        public Task<int> ReadAsync(Stream stream , CancellationToken cancellationToken = default)
+        {
+            return stream.ReadAsync(_bytes, _availableStart, _bytes.Length - _availableStart, cancellationToken);
+        }
+
+        public Task WriteAsync(Stream stream , CancellationToken cancellationToken = default)
+        {
+            return stream.WriteAsync(_bytes, _activeStart, ActiveLength, cancellationToken);
+        }
 
         public int Capacity => _bytes.Length;
         public int ActiveStartOffset => _activeStart;

@@ -278,25 +278,23 @@ namespace System.Net.Http.Headers
                 null;
         }
 
-        private static bool TryDecodeUtf8(ReadOnlySpan<byte> input, [NotNullWhen(true)] out string? decoded)
-        {
-            char[] rented = ArrayPool<char>.Shared.Rent(input.Length);
+        private static readonly Encoding Utf8Throw = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+        private static unsafe bool TryDecodeUtf8(ReadOnlySpan<byte> input, [NotNullWhen(true)] out string? decoded)
+        {
             try
             {
-                if (Utf8.ToUtf16(input, rented, out _, out int charsWritten, replaceInvalidSequences: false) == OperationStatus.Done)
+                fixed (byte* inputPtr = input)
                 {
-                    decoded = new string(rented, 0, charsWritten);
+                    decoded = Utf8Throw.GetString(inputPtr, input.Length);
                     return true;
                 }
             }
-            finally
+            catch
             {
-                ArrayPool<char>.Shared.Return(rented);
+                decoded = null;
+                return false;
             }
-
-            decoded = null;
-            return false;
         }
 
         public string Separator => Parser is { } parser ? parser.Separator : HttpHeaderParser.DefaultSeparator;

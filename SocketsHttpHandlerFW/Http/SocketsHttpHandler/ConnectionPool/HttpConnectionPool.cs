@@ -294,7 +294,9 @@ namespace System.Net.Http
                     {
                         if (async)
                         {
-                            await socket.ConnectAsync(endPoint, cancellationToken).ConfigureAwait(false);
+                            using var reg = cancellationToken.UnsafeRegister(static s => ((Socket)s!).Dispose(), socket);
+
+                            await socket.ConnectAsync(endPoint).ConfigureAwait(false);
                         }
                         else
                         {
