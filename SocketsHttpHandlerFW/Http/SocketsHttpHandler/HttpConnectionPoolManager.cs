@@ -42,8 +42,6 @@ namespace System.Net.Http
         private readonly Timer? _heartBeatTimer;
 
         private readonly HttpConnectionSettings _settings;
-        private readonly IWebProxy? _proxy;
-        private readonly ICredentials? _proxyCredentials;
 
         /// <summary>
         /// Keeps track of whether or not the cleanup timer is running. It helps us avoid the expensive
@@ -127,7 +125,6 @@ namespace System.Net.Http
         }
 
         public HttpConnectionSettings Settings => _settings;
-        public ICredentials? ProxyCredentials => _proxyCredentials;
 
         private HttpConnectionKey GetConnectionKey(HttpRequestMessage request)
         {

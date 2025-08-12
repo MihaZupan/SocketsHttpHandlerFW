@@ -86,13 +86,16 @@ namespace System.Net.Http
 
         /// <summary>Unregisters the cancellation callback.</summary>
         /// <returns>true if the non-cancellation caller has the right to complete the instance; false if the instance was or is being completed by cancellation.</returns>
-        private bool UnregisterAndOwnCompletion() =>
-            // Unregister the cancellation callback.  If Unregister returns true, then the cancellation callback was successfully removed,
-            // meaning it hasn't run and won't ever run.  If it returns false, a) cancellation already occurred or is occurring and thus
-            // the callback couldn't be removed, b) cancellation occurred prior to the UnsafeRegister call such that _registration was
-            // set to a default value (or hasn't been set yet), or c) a default CancellationToken was used.  (a) and (b) are effectively
-            // the same, and (c) can be checked via CanBeCanceled.
-            _registration.Unregister() || !_cancellationToken.CanBeCanceled;
+        private bool UnregisterAndOwnCompletion()
+        {
+            if (!_cancellationToken.CanBeCanceled)
+            {
+                return false;
+            }
+
+            _registration.Dispose();
+            return !_cancellationToken.IsCancellationRequested;
+        }
 
         int IValueTaskSource<int>.GetResult(short token) =>
             _source.GetResult(token);

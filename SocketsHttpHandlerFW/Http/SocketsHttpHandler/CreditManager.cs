@@ -23,7 +23,7 @@ namespace System.Net.Http
             Debug.Assert(!string.IsNullOrWhiteSpace(name));
 
             if (NetEventSource.Log.IsEnabled()) owner.Trace($"{name}. {nameof(initialCredit)}={initialCredit}");
-            _owner = owner;
+            _owner = owner!;
             _name = name;
             _current = initialCredit;
         }

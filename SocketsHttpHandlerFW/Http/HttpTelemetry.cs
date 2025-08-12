@@ -56,7 +56,7 @@ namespace System.Net.Http
                 request.RequestUri.PathAndQuery,
                 (byte)request.Version.Major,
                 (byte)request.Version.Minor,
-                request.VersionPolicy);
+                HttpVersionPolicy.RequestVersionExact);
         }
 
         [NonEvent]

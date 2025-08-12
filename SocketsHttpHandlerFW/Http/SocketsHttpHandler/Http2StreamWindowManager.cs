@@ -98,7 +98,7 @@ namespace System.Net.Http
                 TimeSpan rtt = connection._rttEstimator.MinRtt;
                 if (rtt > TimeSpan.Zero && _streamWindowSize < MaxStreamWindowSize)
                 {
-                    TimeSpan dt = Stopwatch.GetElapsedTime(_lastWindowUpdate, currentTime);
+                    TimeSpan dt = TimeSpan.FromSeconds((currentTime - _lastWindowUpdate) / (double)Stopwatch.Frequency);
 
                     // We are detecting bursts in the amount of data consumed within a single 'dt' window update period.
                     // The value "_deliveredBytes / dt" correlates with the bandwidth of the connection.
@@ -269,7 +269,7 @@ namespace System.Net.Http
             private void RefreshRtt(Http2Connection connection)
             {
                 long prevRtt = _minRtt == 0 ? long.MaxValue : _minRtt;
-                TimeSpan currentRtt = Stopwatch.GetElapsedTime(_pingSentTimestamp);
+                TimeSpan currentRtt = TimeSpan.FromSeconds((Stopwatch.GetTimestamp() - _pingSentTimestamp) / (double)Stopwatch.Frequency);
                 long minRtt = Math.Min(prevRtt, currentRtt.Ticks);
 
                 Interlocked.Exchange(ref _minRtt, minRtt); // MinRtt is being queried from another thread

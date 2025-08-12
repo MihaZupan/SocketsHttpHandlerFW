@@ -316,7 +316,7 @@ namespace System.Net.Http.HPack
 
                 byte b = data[currentIndex++];
 
-                switch (BitOperations.LeadingZeroCount(b) - 24) // byte 'b' is extended to uint, so will have 24 extra 0s.
+                switch (BitOperationsEx.LeadingZeroCount(b) - 24) // byte 'b' is extended to uint, so will have 24 extra 0s.
                 {
                     case 0: // Indexed Header Field
                         {

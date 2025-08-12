@@ -9,5 +9,14 @@
                 return encoding.GetString(pBytes, bytes.Length);
             }
         }
+
+        public static unsafe int GetBytes(this Encoding encoding, ReadOnlySpan<char> chars, Span<byte> bytes)
+        {
+            fixed (char* pChars = chars)
+            fixed (byte* pBytes = bytes)
+            {
+                return encoding.GetBytes(pChars, chars.Length, pBytes, bytes.Length);
+            }
+        }
     }
 }

@@ -41,38 +41,6 @@ namespace System.Net.Http.HPack
             return false;
         }
 
-        /// <summary>Encodes the status code of a response to the :status field.</summary>
-        public static bool EncodeStatusHeader(int statusCode, Span<byte> destination, out int bytesWritten)
-        {
-            // Bytes written depend on whether the status code value maps directly to an index
-            if (H2StaticTable.TryGetStatusIndex(statusCode, out var index))
-            {
-                // Status codes which exist in the HTTP/2 StaticTable.
-                return EncodeIndexedHeaderField(index, destination, out bytesWritten);
-            }
-            else
-            {
-                // If the status code doesn't have a static index then we need to include the full value.
-                // Write a status index and then the number bytes as a string literal.
-                if (!EncodeLiteralHeaderFieldWithoutIndexing(H2StaticTable.Status200, destination, out var nameLength))
-                {
-                    bytesWritten = 0;
-                    return false;
-                }
-
-                var statusBytes = StatusCodes.ToStatusBytes(statusCode);
-
-                if (!EncodeStringLiteral(statusBytes, destination.Slice(nameLength), out var valueLength))
-                {
-                    bytesWritten = 0;
-                    return false;
-                }
-
-                bytesWritten = nameLength + valueLength;
-                return true;
-            }
-        }
-
         /// <summary>Encodes a "Literal Header Field without Indexing".</summary>
         public static bool EncodeLiteralHeaderFieldWithoutIndexing(int index, string value, Encoding? valueEncoding, Span<byte> destination, out int bytesWritten)
         {
@@ -378,9 +346,16 @@ namespace System.Net.Http.HPack
                     destination = destination.Slice(integerLength);
                     if (value.Length <= destination.Length)
                     {
-                        OperationStatus status = Ascii.ToLower(value, destination, out int valueBytesWritten);
-                        Debug.Assert(status == OperationStatus.Done);
-                        Debug.Assert(valueBytesWritten == value.Length);
+                        for (int i = 0; i < value.Length; i++)
+                        {
+                            char c = value[i];
+                            if (c >= 'A' && c <= 'Z')
+                            {
+                                c = (char)(c | 0x20);
+                            }
+
+                            destination[i] = (byte)c;
+                        }
 
                         bytesWritten = integerLength + value.Length;
                         return true;
@@ -396,15 +371,16 @@ namespace System.Net.Http.HPack
         {
             Debug.Assert(destination.Length >= value.Length);
 
-            OperationStatus status = Ascii.FromUtf16(value, destination, out int bytesWritten);
-
-            if (status == OperationStatus.InvalidData)
+            for (int i = 0; i < value.Length; i++)
             {
-                throw new HttpRequestExceptionEx(SR.net_http_request_invalid_char_encoding);
-            }
+                char c = value[i];
+                if (c > 0x7F)
+                {
+                    throw new HttpRequestExceptionEx(SR.net_http_request_invalid_char_encoding);
+                }
 
-            Debug.Assert(status == OperationStatus.Done);
-            Debug.Assert(bytesWritten == value.Length);
+                destination[i] = (byte)c;
+            }
         }
 
         public static bool EncodeStringLiteral(ReadOnlySpan<byte> value, Span<byte> destination, out int bytesWritten)
@@ -461,7 +437,7 @@ namespace System.Net.Http.HPack
             {
                 destination[0] = 0; // TODO: Use Huffman encoding
 
-                int encodedStringLength = valueEncoding is null || ReferenceEquals(valueEncoding, Encoding.Latin1)
+                int encodedStringLength = valueEncoding is null || ReferenceEquals(valueEncoding, HttpRuleParser.DefaultHttpEncoding)
                     ? value.Length
                     : valueEncoding.GetByteCount(value);
 
@@ -477,7 +453,7 @@ namespace System.Net.Http.HPack
                         }
                         else
                         {
-                            int written = valueEncoding.GetBytes(value, destination);
+                            int written = valueEncoding.GetBytes(value.AsSpan(), destination);
                             Debug.Assert(written == encodedStringLength);
                         }
 
@@ -526,11 +502,10 @@ namespace System.Net.Http.HPack
             if (destination.Length != 0)
             {
                 Debug.Assert(separator != null);
-                Debug.Assert(Ascii.IsValid(separator));
                 int valueLength = checked((values.Length - 1) * separator.Length);
 
                 // Calculate length of all values.
-                if (valueEncoding is null || ReferenceEquals(valueEncoding, Encoding.Latin1))
+                if (valueEncoding is null || ReferenceEquals(valueEncoding, HttpRuleParser.DefaultHttpEncoding))
                 {
                     foreach (string part in values)
                     {
@@ -570,7 +545,7 @@ namespace System.Net.Http.HPack
                         }
                         else
                         {
-                            int written = valueEncoding.GetBytes(values[0], destination);
+                            int written = valueEncoding.GetBytes(values[0].AsSpan(), destination);
                             destination = destination.Slice(written);
 
                             for (int i = 1; i < values.Length; i++)
@@ -578,7 +553,7 @@ namespace System.Net.Http.HPack
                                 separator.CopyTo(destination);
                                 destination = destination.Slice(separator.Length);
 
-                                written = valueEncoding.GetBytes(values[i], destination);
+                                written = valueEncoding.GetBytes(values[i].AsSpan(), destination);
                                 destination = destination.Slice(written);
                             }
                         }

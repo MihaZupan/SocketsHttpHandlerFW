@@ -44,7 +44,7 @@ namespace System.Net.Http
                 }
             }
 
-            return pathAndQuery;
+            return pathAndQuery!;
         }
 
         [return: NotNullIfNotNull(nameof(uri))]

@@ -68,7 +68,7 @@ namespace System.Net.Http.HPack
             // This is a simplified form of:
             //   int additionalBitsRequired = 32 - BitOperations.LeadingZeroCount((uint)b);
             //   if (_m + additionalBitsRequired > 31)
-            if (BitOperations.LeadingZeroCount((uint)b) <= _m)
+            if (BitOperationsEx.LeadingZeroCount((uint)b) <= _m)
             {
                 throw new HPackDecodingException(SR.net_http_hpack_bad_integer);
             }

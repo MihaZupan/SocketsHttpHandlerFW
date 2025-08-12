@@ -16,7 +16,7 @@ namespace System.Net.Http.HPack
 
         public DynamicTable(int maxSize)
         {
-            _buffer = [];
+            _buffer = Array.Empty<HeaderField>();
             _maxSize = maxSize;
         }
 

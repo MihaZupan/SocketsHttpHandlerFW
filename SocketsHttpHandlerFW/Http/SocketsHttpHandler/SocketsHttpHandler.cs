@@ -20,7 +20,6 @@ namespace System.Net.Http
         private readonly HttpConnectionSettings _settings = new HttpConnectionSettings();
         private HttpMessageHandlerStage? _handler;
         private Task<HttpMessageHandlerStage>? _handlerChainSetupTask;
-        private Func<HttpConnectionSettings, HttpMessageHandlerStage, HttpMessageHandlerStage>? _decompressionHandlerFactory;
         private bool _disposed;
 
         // Accessed via UnsafeAccessor from HttpWebRequest.
