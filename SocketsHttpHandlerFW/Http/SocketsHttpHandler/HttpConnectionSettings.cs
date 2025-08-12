@@ -36,6 +36,8 @@ namespace System.Net.Http
         internal HeaderEncodingSelector<HttpRequestMessage>? _requestHeaderEncodingSelector;
         internal HeaderEncodingSelector<HttpRequestMessage>? _responseHeaderEncodingSelector;
 
+        internal RemoteCertificateValidationCallback? _remoteCertificateValidationCallback;
+
         internal bool _enableMultipleHttp2Connections;
 
         internal Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>>? _connectCallback;
@@ -67,6 +69,7 @@ namespace System.Net.Http
                 _keepAlivePingPolicy = _keepAlivePingPolicy,
                 _requestHeaderEncodingSelector = _requestHeaderEncodingSelector,
                 _responseHeaderEncodingSelector = _responseHeaderEncodingSelector,
+                _remoteCertificateValidationCallback = _remoteCertificateValidationCallback,
                 _enableMultipleHttp2Connections = _enableMultipleHttp2Connections,
                 _connectCallback = _connectCallback,
                 _plaintextStreamFilter = _plaintextStreamFilter,

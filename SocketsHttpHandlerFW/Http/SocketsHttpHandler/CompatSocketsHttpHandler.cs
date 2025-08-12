@@ -15,7 +15,7 @@ using System.Threading.Tasks;
 namespace System.Net.Http
 {
     [UnsupportedOSPlatform("browser")]
-    public sealed class SocketsHttpHandler : HttpMessageHandler
+    public sealed class CompatSocketsHttpHandler : HttpMessageHandler
     {
         private readonly HttpConnectionSettings _settings = new HttpConnectionSettings();
         private HttpMessageHandlerStage? _handler;
@@ -171,7 +171,7 @@ namespace System.Net.Http
         }
 
         /// <summary>
-        /// Defines the initial HTTP2 stream receive window size for all connections opened by the this <see cref="SocketsHttpHandler"/>.
+        /// Defines the initial HTTP2 stream receive window size for all connections opened by the this <see cref="CompatSocketsHttpHandler"/>.
         /// </summary>
         /// <remarks>
         /// Larger the values may lead to faster download speed, but potentially higher memory footprint.
@@ -199,7 +199,7 @@ namespace System.Net.Http
         /// <summary>
         /// Gets or sets the keep alive ping delay. The client will send a keep alive ping to the server if it
         /// doesn't receive any frames on a connection for this period of time. This property is used together with
-        /// <see cref="SocketsHttpHandler.KeepAlivePingTimeout"/> to close broken connections.
+        /// <see cref="CompatSocketsHttpHandler.KeepAlivePingTimeout"/> to close broken connections.
         /// <para>
         /// Delay value must be greater than or equal to 1 second. Set to <see cref="Timeout.InfiniteTimeSpan"/> to
         /// disable the keep alive ping.
@@ -336,6 +336,16 @@ namespace System.Net.Http
             {
                 CheckDisposedOrStarted();
                 _settings._responseHeaderEncodingSelector = value;
+            }
+        }
+
+        public RemoteCertificateValidationCallback? RemoteCertificateValidationCallback
+        {
+            get => _settings._remoteCertificateValidationCallback;
+            set
+            {
+                CheckDisposedOrStarted();
+                _settings._remoteCertificateValidationCallback = value;
             }
         }
 

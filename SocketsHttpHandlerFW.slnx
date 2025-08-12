@@ -1,3 +1,5 @@
 <Solution>
+  <Project Path="ClientTest/ClientTest.csproj" Id="99b17237-2cd2-4d9f-b6e4-bdc806bf2ad8" />
   <Project Path="SocketsHttpHandlerFW/SocketsHttpHandlerFW.csproj" />
+  <Project Path="TestServer/TestServer.csproj" Id="1a4ad2f0-fc91-43a0-ab56-3e1329eb81f7" />
 </Solution>

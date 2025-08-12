@@ -34,7 +34,7 @@ namespace System.Net.Http
                 }
             }
 
-            return false;
+            return true;
         }
 
         internal static bool IsToken(ReadOnlySpan<byte> input)
@@ -47,7 +47,7 @@ namespace System.Net.Http
                 }
             }
 
-            return false;
+            return true;
         }
 
         internal static string GetTokenString(ReadOnlySpan<byte> input)

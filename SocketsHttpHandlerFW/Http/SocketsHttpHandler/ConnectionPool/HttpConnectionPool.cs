@@ -99,7 +99,7 @@ namespace System.Net.Http
                 _http2EncodedAuthorityHostHeader = HPackEncoder.EncodeLiteralHeaderFieldWithoutIndexingToAllocatedArray(H2StaticTable.Authority, hostHeader);
             }
 
-            _http2RequestQueue = new RequestQueue<Http2Connection?>();
+            _http2RequestQueue = new RequestQueue<Http2Connection?>(dummy: true);
             _availableHttp2Connections = new List<Http2Connection>();
 
             if (NetEventSource.Log.IsEnabled()) Trace($"{this}");
@@ -252,7 +252,7 @@ namespace System.Net.Http
                 SslStream? sslStream = stream as SslStream;
                 if (sslStream == null)
                 {
-                    sslStream = await ConnectHelper.EstablishSslConnectionAsync(OriginAuthority.HostValue, request, async, stream!, cancellationToken).ConfigureAwait(false);
+                    sslStream = await ConnectHelper.EstablishSslConnectionAsync(Settings, OriginAuthority.HostValue, request, async, stream!, cancellationToken).ConfigureAwait(false);
                 }
 
                 transportContext = sslStream.TransportContext;
@@ -281,7 +281,7 @@ namespace System.Net.Http
                         // set it up so that synchronous requests are made on a handler with a synchronously-completing ConnectCallback supplied. If in the future,
                         // we could add a Boolean to SocketsHttpConnectionContext (https://github.com/dotnet/runtime/issues/44876) to let the callback know whether
                         // this request is sync or async.
-                        Trace($"{nameof(SocketsHttpHandler.ConnectCallback)} completing asynchronously for a synchronous request.");
+                        Trace($"{nameof(CompatSocketsHttpHandler.ConnectCallback)} completing asynchronously for a synchronous request.");
                     }
 
                     stream = await streamTask.ConfigureAwait(false) ?? throw new HttpRequestExceptionEx(SR.net_http_null_from_connect_callback);
@@ -340,7 +340,7 @@ namespace System.Net.Http
                     // set it up so that synchronous requests are made on a handler with a synchronously-completing PlaintextStreamFilter supplied. If in the future,
                     // we could add a Boolean to SocketsHttpPlaintextStreamFilterContext (https://github.com/dotnet/runtime/issues/44876) to let the callback know whether
                     // this request is sync or async.
-                    Trace($"{nameof(SocketsHttpHandler.PlaintextStreamFilter)} completing asynchronously for a synchronous request.");
+                    Trace($"{nameof(CompatSocketsHttpHandler.PlaintextStreamFilter)} completing asynchronously for a synchronous request.");
                 }
 
                 newStream = await streamTask.ConfigureAwait(false);

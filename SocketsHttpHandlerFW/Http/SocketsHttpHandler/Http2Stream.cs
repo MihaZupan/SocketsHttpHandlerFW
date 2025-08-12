@@ -34,8 +34,8 @@ namespace System.Net.Http
             private readonly Http2Connection _connection;
             private readonly HttpRequestMessage _request;
             private HttpResponseMessage? _response;
-            ///// <summary>Stores any trailers received after returning the response content to the caller.</summary>
-            //private HttpResponseHeaders? _trailers;
+            /// <summary>Stores any trailers received after returning the response content to the caller.</summary>
+            private HttpResponseTrailers? _trailers;
 
             private MultiArrayBuffer _responseBuffer; // mutable struct, do not make this readonly
             private Http2StreamWindowManager _windowManager;
@@ -694,9 +694,9 @@ namespace System.Net.Http
                     // if the header can't be added, we silently drop it.
                     if (_responseProtocolState == ResponseProtocolState.ExpectingTrailingHeaders)
                     {
-                        //Debug.Assert(_trailers != null);
-                        //string headerValue = descriptor.GetHeaderValue(value, valueEncoding);
-                        //_trailers.TryAddWithoutValidation(descriptor.Name, headerValue);
+                        Debug.Assert(_trailers != null);
+                        string headerValue = descriptor.GetHeaderValue(value, valueEncoding);
+                        _trailers.TryAddWithoutValidation(descriptor.Name, headerValue);
                     }
                     else if ((descriptor.HeaderType & HttpHeaderType.Content) == HttpHeaderType.Content)
                     {
@@ -758,7 +758,7 @@ namespace System.Net.Http
 
                         case ResponseProtocolState.ExpectingData:
                             _responseProtocolState = ResponseProtocolState.ExpectingTrailingHeaders;
-                            //_trailers ??= new HttpResponseHeaders(containsTrailingHeaders: true);
+                            _trailers ??= new HttpResponseTrailers();
                             break;
 
                         default:
@@ -1196,12 +1196,14 @@ namespace System.Net.Http
                 }
             }
 
+            private sealed class HttpResponseTrailers : HttpHeaders { }
+
             private void MoveTrailersToResponseMessage(HttpResponseMessage responseMessage)
             {
-                //if (_trailers != null)
-                //{
-                //    responseMessage.StoreReceivedTrailingHeaders(_trailers);
-                //}
+                if (_trailers != null)
+                {
+                    responseMessage.RequestMessage.Properties["__ResponseTrailers"] = _trailers;
+                }
             }
 
             private async ValueTask SendDataAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken)

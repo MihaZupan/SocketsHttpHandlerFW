@@ -53,7 +53,14 @@ namespace System.Text
                 byte b = left[i];
                 char c = right[i];
 
-                if (!(b == c || (b >= 'A' && b <= 'Z' && (b | 0x20) == (c | 0x20))))
+                if (b == c)
+                {
+                    continue;
+                }
+
+                b |= 0x20;
+
+                if (!(b >= 'a' && b <= 'z' && b == (c | 0x20)))
                 {
                     return false;
                 }
