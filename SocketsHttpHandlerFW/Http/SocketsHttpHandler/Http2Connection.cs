@@ -2169,22 +2169,18 @@ namespace System.Net.Http
                 memberName,                   // method name
                 message);                     // message
 
-        [DoesNotReturn]
         private static void ThrowRetry(string message, Exception? innerException = null) =>
             throw new HttpRequestException((innerException as HttpIOException)?.HttpRequestError ?? HttpRequestError.Unknown, message, innerException, RequestRetryType.RetryOnConnectionFailure);
 
         private static Exception GetRequestAbortedException(Exception? innerException = null) =>
             innerException as HttpIOException ?? ExceptionDispatchInfo.SetCurrentStackTrace(new IOException(SR.net_http_request_aborted, innerException));
 
-        [DoesNotReturn]
         private static void ThrowRequestAborted(Exception? innerException = null) =>
             throw GetRequestAbortedException(innerException);
 
-        [DoesNotReturn]
         private static void ThrowProtocolError() =>
             ThrowProtocolError(Http2ProtocolErrorCode.ProtocolError);
 
-        [DoesNotReturn]
         private static void ThrowProtocolError(Http2ProtocolErrorCode errorCode, string? message = null) =>
             throw HttpProtocolException.CreateHttp2ConnectionException(errorCode, message);
     }
