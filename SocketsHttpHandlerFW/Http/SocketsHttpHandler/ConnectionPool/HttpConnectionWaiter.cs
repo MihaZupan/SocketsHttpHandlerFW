@@ -17,27 +17,22 @@ namespace System.Net.Http
         // Distinguish connection cancellation that happens because the initiating request is cancelled or completed on a different connection.
         public bool CancelledByOriginatingRequestCompletion { get; set; }
 
-        public ValueTask<T> WaitForConnectionAsync(HttpRequestMessage request, HttpConnectionPool pool, bool async, CancellationToken requestCancellationToken)
+        public ValueTask<T> WaitForConnectionAsync(HttpRequestMessage request, HttpConnectionPool pool, CancellationToken requestCancellationToken)
         {
-            bool withTelemetry = HttpTelemetry.Log.IsEnabled()
-                                || (GlobalHttpSettings.MetricsHandler.IsGloballyEnabled && pool.Settings._metrics!.RequestsQueueDuration.Enabled)
-                                || (GlobalHttpSettings.DiagnosticsHandler.EnableActivityPropagation && Activity.Current?.Source == DiagnosticsHandler.s_activitySource);
+            bool withTelemetry = HttpTelemetry.Log.IsEnabled();
             return withTelemetry
-                ? WaitForConnectionWithTelemetryAsync(request, pool, async, requestCancellationToken)
-                : WaitWithCancellationAsync(async, requestCancellationToken);
+                ? WaitForConnectionWithTelemetryAsync(request, pool, requestCancellationToken)
+                : WaitWithCancellationAsync(requestCancellationToken);
         }
 
-        private async ValueTask<T> WaitForConnectionWithTelemetryAsync(HttpRequestMessage request, HttpConnectionPool pool, bool async, CancellationToken requestCancellationToken)
+        private async ValueTask<T> WaitForConnectionWithTelemetryAsync(HttpRequestMessage request, HttpConnectionPool pool, CancellationToken requestCancellationToken)
         {
-            // The HTTP/3 connection waiting span should include the time spent waiting for an available QUIC stream, therefore H3 telemetry is implemented elsewhere.
-            Debug.Assert(typeof(T) == typeof(HttpConnection) || typeof(T) == typeof(Http2Connection));
-
             long startingTimestamp = Stopwatch.GetTimestamp();
 
             using Activity? waitForConnectionActivity = ConnectionSetupDistributedTracing.StartWaitForConnectionActivity(pool.OriginAuthority);
             try
             {
-                return await WaitWithCancellationAsync(async, requestCancellationToken).ConfigureAwait(false);
+                return await WaitWithCancellationAsync(requestCancellationToken).ConfigureAwait(false);
             }
             catch (Exception ex) when (waitForConnectionActivity is not null)
             {
@@ -46,14 +41,10 @@ namespace System.Net.Http
             }
             finally
             {
-                if (HttpTelemetry.Log.IsEnabled() || GlobalHttpSettings.MetricsHandler.IsGloballyEnabled)
+                if (HttpTelemetry.Log.IsEnabled())
                 {
                     TimeSpan duration = Stopwatch.GetElapsedTime(startingTimestamp);
-                    int versionMajor = typeof(T) == typeof(HttpConnection) ? 1 : 2;
-                    if (GlobalHttpSettings.MetricsHandler.IsGloballyEnabled)
-                    {
-                        pool.Settings._metrics!.RequestLeftQueue(request, pool, duration, versionMajor);
-                    }
+                    int versionMajor = 2;
 
                     if (HttpTelemetry.Log.IsEnabled())
                     {

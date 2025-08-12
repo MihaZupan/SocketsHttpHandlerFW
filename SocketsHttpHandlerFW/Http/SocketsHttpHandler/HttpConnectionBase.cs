@@ -24,7 +24,7 @@ namespace System.Net.Http
         // avoid decrementing the counter once it's closed in case telemetry was enabled in between.
         private bool _httpTelemetryMarkedConnectionAsOpened;
 
-        private readonly long _creationTickCount = Environment.TickCount64;
+        private readonly long _creationTickCount = EnvironmentEx.TickCount64;
         private long? _idleSinceTickCount;
 
         /// <summary>Cached string for the last Date header received on this connection.</summary>
@@ -38,9 +38,8 @@ namespace System.Net.Http
 
         public HttpConnectionBase(HttpConnectionPool pool)
         {
-            Debug.Assert(this is HttpConnection or Http2Connection or Http3Connection);
             Debug.Assert(pool != null);
-            _pool = pool;
+            _pool = pool!;
         }
 
         public HttpConnectionBase(HttpConnectionPool pool, Activity? connectionSetupActivity, IPEndPoint? remoteEndPoint)
@@ -81,7 +80,7 @@ namespace System.Net.Http
 
         public void MarkConnectionAsIdle()
         {
-            _idleSinceTickCount = Environment.TickCount64;
+            _idleSinceTickCount = EnvironmentEx.TickCount64;
         }
 
         public void MarkConnectionAsNotIdle()

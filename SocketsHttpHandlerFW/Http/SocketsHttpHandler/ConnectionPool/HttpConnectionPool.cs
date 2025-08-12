@@ -29,7 +29,6 @@ namespace System.Net.Http
 
         private readonly HttpConnectionPoolManager _poolManager;
         private readonly HttpConnectionKind _kind;
-        private readonly Uri? _proxyUri;
         private readonly string? _telemetryServerAddress;
 
         /// <summary>The origin authority used to construct the <see cref="HttpConnectionPool"/>.</summary>
@@ -56,16 +55,15 @@ namespace System.Net.Http
         /// <param name="sslHostName">The SSL host with which this pool is associated.</param>
         /// <param name="proxyUri">The proxy this pool targets (optional).</param>
         /// <param name="telemetryServerAddress">The value of the 'server.address' tag to be emitted by Metrics and Distributed Tracing.</param>
-        public HttpConnectionPool(HttpConnectionPoolManager poolManager, HttpConnectionKind kind, string? host, int port, string? sslHostName, Uri? proxyUri, string? telemetryServerAddress)
+        public HttpConnectionPool(HttpConnectionPoolManager poolManager, HttpConnectionKind kind, string? host, int port, string? sslHostName, string? telemetryServerAddress)
         {
             _poolManager = poolManager;
             _kind = kind;
-            _proxyUri = proxyUri;
             _telemetryServerAddress = telemetryServerAddress;
 
             // The only case where 'host' will not be set is if this is a Proxy connection pool.
-            Debug.Assert(host is not null || (kind == HttpConnectionKind.Proxy && proxyUri is not null));
-            _originAuthority = new HttpAuthority(host ?? proxyUri!.IdnHost, port);
+            Debug.Assert(host is not null);
+            _originAuthority = new HttpAuthority(host!, port);
 
             switch (kind)
             {
@@ -73,14 +71,12 @@ namespace System.Net.Http
                     Debug.Assert(host != null);
                     Debug.Assert(port != 0);
                     Debug.Assert(sslHostName == null);
-                    Debug.Assert(proxyUri == null);
                     break;
 
                 case HttpConnectionKind.Https:
                     Debug.Assert(host != null);
                     Debug.Assert(port != 0);
                     Debug.Assert(sslHostName != null);
-                    Debug.Assert(proxyUri == null);
                     break;
 
                 default:
@@ -113,11 +109,8 @@ namespace System.Net.Http
         public HttpAuthority OriginAuthority => _originAuthority;
         public HttpConnectionSettings Settings => _poolManager.Settings;
         public HttpConnectionKind Kind => _kind;
-        public bool IsSecure => _kind == HttpConnectionKind.Https || _kind == HttpConnectionKind.SslProxyTunnel || _kind == HttpConnectionKind.SslSocksTunnel;
-        public Uri? ProxyUri => _proxyUri;
-        public ICredentials? ProxyCredentials => _poolManager.ProxyCredentials;
+        public bool IsSecure => _kind == HttpConnectionKind.Https;
         public bool IsDefaultPort => OriginAuthority.Port == (IsSecure ? DefaultHttpsPort : DefaultHttpPort);
-        private bool DoProxyAuth => (_kind == HttpConnectionKind.Proxy || _kind == HttpConnectionKind.ProxyConnect);
 
         /// <summary>Object used to synchronize access to state in the pool.</summary>
         private object SyncObj
@@ -166,12 +159,12 @@ namespace System.Net.Http
         // we will remove it from the list of available connections, if it is present there.
         // If not, then it must be unavailable at the moment; we will detect this and ensure it is not added back to the available pool.
 
-        public ValueTask<HttpResponseMessage> SendAsync(HttpRequestMessage request, bool async, bool doRequestAuth, CancellationToken cancellationToken)
+        public ValueTask<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            return SendWithVersionDetectionAndRetryAsync(request, async, doRequestAuth, cancellationToken);
+            return SendWithVersionDetectionAndRetryAsync(request, cancellationToken);
         }
 
-        public async ValueTask<HttpResponseMessage> SendWithVersionDetectionAndRetryAsync(HttpRequestMessage request, bool async, bool doRequestAuth, CancellationToken cancellationToken)
+        public async ValueTask<HttpResponseMessage> SendWithVersionDetectionAndRetryAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             _usedSinceLastCleanup = true;
 
@@ -187,13 +180,13 @@ namespace System.Net.Http
                     if (!TryGetPooledHttp2Connection(request, out Http2Connection? connection, out http2ConnectionWaiter) &&
                                 http2ConnectionWaiter != null)
                     {
-                        connection = await http2ConnectionWaiter.WaitForConnectionAsync(request, this, async, cancellationToken).ConfigureAwait(false);
+                        connection = await http2ConnectionWaiter.WaitForConnectionAsync(request, this, cancellationToken).ConfigureAwait(false);
                     }
 
                     Debug.Assert(connection is not null);
                     if (connection is not null)
                     {
-                        response = await connection.SendAsync(request, async, cancellationToken).ConfigureAwait(false);
+                        response = await connection.SendAsync(request, cancellationToken).ConfigureAwait(false);
                     }
 
                     return response!;
@@ -239,10 +232,9 @@ namespace System.Net.Http
             }
         }
 
-        private async ValueTask<(Stream, TransportContext?, Activity?, IPEndPoint?)> ConnectAsync(HttpRequestMessage request, bool async, CancellationToken cancellationToken)
+        private async ValueTask<(Stream, TransportContext?, Activity?)> ConnectAsync(HttpRequestMessage request, bool async, CancellationToken cancellationToken)
         {
             Stream? stream = null;
-            IPEndPoint? remoteEndPoint = null;
             Exception? exception = null;
             TransportContext? transportContext = null;
 
@@ -255,8 +247,6 @@ namespace System.Net.Http
                     case HttpConnectionKind.Http:
                     case HttpConnectionKind.Https:
                         stream = await ConnectToTcpHostAsync(_originAuthority.IdnHost, _originAuthority.Port, request, async, cancellationToken).ConfigureAwait(false);
-                        // remoteEndPoint is returned for diagnostic purposes.
-                        remoteEndPoint = GetRemoteEndPoint(stream);
                         break;
                 }
 
@@ -269,13 +259,7 @@ namespace System.Net.Http
                     {
                         sslStream = await ConnectHelper.EstablishSslConnectionAsync(GetSslOptionsForRequest(request), request, async, stream, cancellationToken).ConfigureAwait(false);
                     }
-                    else
-                    {
-                        if (NetEventSource.Log.IsEnabled())
-                        {
-                            Trace($"Connected with custom SslStream: alpn='${sslStream.NegotiatedApplicationProtocol}'");
-                        }
-                    }
+
                     transportContext = sslStream.TransportContext;
                     stream = sslStream;
                 }
@@ -293,9 +277,7 @@ namespace System.Net.Http
                 }
             }
 
-            return (stream, transportContext, activity, remoteEndPoint);
-
-            static IPEndPoint? GetRemoteEndPoint(Stream stream) => (stream as NetworkStream)?.Socket?.RemoteEndPoint as IPEndPoint;
+            return (stream, transportContext, activity)!;
         }
 
         private async ValueTask<Stream> ConnectToTcpHostAsync(string host, int port, HttpRequestMessage initialRequest, bool async, CancellationToken cancellationToken)
@@ -435,16 +417,6 @@ namespace System.Net.Http
             return newException;
         }
 
-        [DoesNotReturn]
-        private static void ThrowGetVersionException(HttpRequestMessage request, int desiredVersion, Exception? inner = null)
-        {
-            Debug.Assert(desiredVersion == 2 || desiredVersion == 3);
-
-            HttpRequestExceptionEx ex = new(HttpRequestError.VersionNegotiationError, SR.Format(SR.net_http_requested_version_cannot_establish, request.Version, request.VersionPolicy, desiredVersion), inner);
-
-            throw ex;
-        }
-
         private bool CheckExpirationOnGet(HttpConnectionBase connection)
         {
             Debug.Assert(!HasSyncObjLock);
@@ -452,7 +424,7 @@ namespace System.Net.Http
             TimeSpan pooledConnectionLifetime = _poolManager.Settings._pooledConnectionLifetime;
             if (pooledConnectionLifetime != Timeout.InfiniteTimeSpan)
             {
-                return connection.GetLifetimeTicks(Environment.TickCount64) > pooledConnectionLifetime.TotalMilliseconds;
+                return connection.GetLifetimeTicks(EnvironmentEx.TickCount64) > pooledConnectionLifetime.TotalMilliseconds;
             }
 
             return false;
@@ -463,7 +435,7 @@ namespace System.Net.Http
             TimeSpan lifetime = _poolManager.Settings._pooledConnectionLifetime;
             if (lifetime != Timeout.InfiniteTimeSpan)
             {
-                return lifetime == TimeSpan.Zero || connection.GetLifetimeTicks(Environment.TickCount64) > lifetime.TotalMilliseconds;
+                return lifetime == TimeSpan.Zero || connection.GetLifetimeTicks(EnvironmentEx.TickCount64) > lifetime.TotalMilliseconds;
             }
 
             return false;
@@ -512,7 +484,7 @@ namespace System.Net.Http
         {
             TimeSpan pooledConnectionLifetime = _poolManager.Settings._pooledConnectionLifetime;
             TimeSpan pooledConnectionIdleTimeout = _poolManager.Settings._pooledConnectionIdleTimeout;
-            long nowTicks = Environment.TickCount64;
+            long nowTicks = EnvironmentEx.TickCount64;
 
             List<HttpConnectionBase>? toDispose = null;
 

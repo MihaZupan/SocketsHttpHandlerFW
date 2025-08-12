@@ -160,7 +160,7 @@ namespace System.Net.Http
         {
             Debug.Assert(Monitor.IsEntered(SyncObject), "Shouldn't be called outside lock.");
 
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedExceptionEx.ThrowIf(_disposed, this);
 
             if (_current > 0)
             {

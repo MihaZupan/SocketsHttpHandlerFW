@@ -29,7 +29,7 @@ namespace System.Net.Http
 
         private void CheckDisposedOrStarted()
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedExceptionEx.ThrowIf(_disposed, this);
             if (_handler != null)
             {
                 throw new InvalidOperationException(SR.net_http_operation_started);
@@ -51,7 +51,7 @@ namespace System.Net.Http
             get => _settings._maxAutomaticRedirections;
             set
             {
-                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+                ArgumentOutOfRangeExceptionEx.ThrowIfNegativeOrZero(value);
 
                 CheckDisposedOrStarted();
                 _settings._maxAutomaticRedirections = value;
@@ -63,7 +63,7 @@ namespace System.Net.Http
             get => _settings._maxConnectionsPerServer;
             set
             {
-                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+                ArgumentOutOfRangeExceptionEx.ThrowIfNegativeOrZero(value);
 
                 CheckDisposedOrStarted();
                 _settings._maxConnectionsPerServer = value;
@@ -75,7 +75,7 @@ namespace System.Net.Http
             get => _settings._maxResponseDrainSize;
             set
             {
-                ArgumentOutOfRangeException.ThrowIfNegative(value);
+                ArgumentOutOfRangeExceptionEx.ThrowIfNegative(value);
 
                 CheckDisposedOrStarted();
                 _settings._maxResponseDrainSize = value;
@@ -103,7 +103,7 @@ namespace System.Net.Http
             get => _settings._maxResponseHeadersLength;
             set
             {
-                ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value);
+                ArgumentOutOfRangeExceptionEx.ThrowIfNegativeOrZero(value);
 
                 CheckDisposedOrStarted();
                 _settings._maxResponseHeadersLength = value;
@@ -375,21 +375,7 @@ namespace System.Net.Http
             HttpConnectionSettings settings = _settings.CloneAndNormalize();
 
             HttpConnectionPoolManager poolManager = new HttpConnectionPoolManager(settings);
-            HttpMessageHandlerStage handler = new HttpConnectionHandler(poolManager, doRequestAuth: settings._credentials is { });
-
-            // DiagnosticsHandler is inserted before RedirectHandler so that trace propagation is done on redirects as well
-            if (GlobalHttpSettings.DiagnosticsHandler.EnableActivityPropagation && settings._activityHeadersPropagator is DistributedContextPropagator propagator)
-            {
-                handler = new DiagnosticsHandler(handler, propagator, settings._proxy, settings._allowAutoRedirect);
-            }
-
-            if (settings._allowAutoRedirect)
-            {
-                // Just as with WinHttpHandler, for security reasons, we do not support authentication on redirects
-                // if the credential is anything other than a CredentialCache.
-                // We allow credentials in a CredentialCache since they are specifically tied to URIs.
-                handler = new RedirectHandler(settings._maxAutomaticRedirections, handler, disableAuthOnRedirect: settings._credentials is not CredentialCache);
-            }
+            HttpMessageHandlerStage handler = new HttpConnectionHandler(poolManager);
 
             // Ensure a single handler is used for all requests.
             if (Interlocked.CompareExchange(ref _handler, handler, null) != null)
@@ -402,9 +388,9 @@ namespace System.Net.Http
 
         protected internal override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            ArgumentNullException.ThrowIfNull(request);
+            ArgumentNullExceptionEx.ThrowIfNull(request);
 
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            ObjectDisposedExceptionEx.ThrowIf(_disposed, this);
 
             if (cancellationToken.IsCancellationRequested)
             {
@@ -418,7 +404,7 @@ namespace System.Net.Http
             }
 
             return _handler is { } handler
-                ? handler.SendAsync(request, cancellationToken)
+                ? handler.SendAsync(request, async: true, cancellationToken).AsTask()
                 : CreateHandlerAndSendAsync(request, cancellationToken);
 
             // SetupHandlerChain may block for a few seconds in some environments.
@@ -428,7 +414,7 @@ namespace System.Net.Http
             {
                 _handlerChainSetupTask ??= Task.Run(SetupHandlerChain);
                 HttpMessageHandlerStage handler = await _handlerChainSetupTask.ConfigureAwait(false);
-                return await handler.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                return await handler.SendAsync(request, async: true, cancellationToken).ConfigureAwait(false);
             }
         }
 

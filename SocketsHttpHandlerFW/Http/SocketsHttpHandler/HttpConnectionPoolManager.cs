@@ -91,7 +91,7 @@ namespace System.Net.Http
                 {
                     const int ScavengesPerIdle = 4;
                     const int MinScavengeSeconds = 1;
-                    TimeSpan timerPeriod = settings._pooledConnectionIdleTimeout / ScavengesPerIdle;
+                    TimeSpan timerPeriod = TimeSpan.FromTicks(settings._pooledConnectionIdleTimeout.Ticks / ScavengesPerIdle);
                     _cleanPoolTimeout = timerPeriod.TotalSeconds >= MinScavengeSeconds ? timerPeriod : TimeSpan.FromSeconds(MinScavengeSeconds);
                 }
 
@@ -130,104 +130,13 @@ namespace System.Net.Http
             }
         }
 
-#if !ILLUMOS && !SOLARIS
-        /// <summary>
-        /// Starts monitoring for network changes. Upon a change, <see cref="HttpConnectionPool.OnNetworkChanged"/> will be
-        /// called for every <see cref="HttpConnectionPool"/> in the <see cref="HttpConnectionPoolManager"/>.
-        /// </summary>
-        public void StartMonitoringNetworkChanges()
-        {
-            if (_networkChangeCleanup != null)
-            {
-                return;
-            }
-
-            // Monitor network changes to invalidate Alt-Svc headers.
-            // A weak reference is used to avoid NetworkChange.NetworkAddressChanged keeping a non-disposed connection pool alive.
-            NetworkAddressChangedEventHandler networkChangedDelegate;
-            { // scope to avoid closure if _networkChangeCleanup != null
-                var poolsRef = new WeakReference<ConcurrentDictionary<HttpConnectionKey, HttpConnectionPool>>(_pools);
-                networkChangedDelegate = delegate
-                {
-                    if (poolsRef.TryGetTarget(out ConcurrentDictionary<HttpConnectionKey, HttpConnectionPool>? pools))
-                    {
-                        foreach (HttpConnectionPool pool in pools.Values)
-                        {
-                            pool.OnNetworkChanged();
-                        }
-                    }
-                };
-            }
-
-            var cleanup = new NetworkChangeCleanup(networkChangedDelegate);
-
-            if (Interlocked.CompareExchange(ref _networkChangeCleanup, cleanup, null) != null)
-            {
-                // We lost a race, another thread already started monitoring.
-                GC.SuppressFinalize(cleanup);
-                return;
-            }
-
-            // RFC: https://tools.ietf.org/html/rfc7838#section-2.2
-            //    When alternative services are used to send a client to the most
-            //    optimal server, a change in network configuration can result in
-            //    cached values becoming suboptimal.  Therefore, clients SHOULD remove
-            //    from cache all alternative services that lack the "persist" flag with
-            //    the value "1" when they detect such a change, when information about
-            //    network state is available.
-            try
-            {
-                using (ExecutionContext.SuppressFlow())
-                {
-                    NetworkChange.NetworkAddressChanged += networkChangedDelegate;
-                }
-            }
-            catch (NetworkInformationException e)
-            {
-                if (NetEventSource.Log.IsEnabled()) NetEventSource.Error(this, $"Exception when subscribing to NetworkChange.NetworkAddressChanged: {e}");
-
-                // We can't monitor network changes, so technically "information
-                // about network state is not available" and we can just keep
-                // all Alt-Svc entries until their expiration time.
-                //
-                // keep the _networkChangeCleanup field assigned so we don't try again needlessly
-            }
-        }
-
-        private sealed class NetworkChangeCleanup : IDisposable
-        {
-            private readonly NetworkAddressChangedEventHandler _handler;
-
-            public NetworkChangeCleanup(NetworkAddressChangedEventHandler handler)
-            {
-                _handler = handler;
-            }
-
-            // If user never disposes the HttpClient, use finalizer to remove from NetworkChange.NetworkAddressChanged.
-            // _handler will be rooted in NetworkChange, so should be safe to use here.
-            ~NetworkChangeCleanup() => NetworkChange.NetworkAddressChanged -= _handler;
-
-            public void Dispose()
-            {
-                NetworkChange.NetworkAddressChanged -= _handler;
-                GC.SuppressFinalize(this);
-            }
-        }
-#endif
-
         public HttpConnectionSettings Settings => _settings;
         public ICredentials? ProxyCredentials => _proxyCredentials;
 
-        private HttpConnectionKey GetConnectionKey(HttpRequestMessage request, Uri? proxyUri, bool isProxyConnect)
+        private HttpConnectionKey GetConnectionKey(HttpRequestMessage request)
         {
             Uri? uri = request.RequestUri;
             Debug.Assert(uri != null);
-
-            if (isProxyConnect)
-            {
-                Debug.Assert(uri == proxyUri);
-                return new HttpConnectionKey(HttpConnectionKind.ProxyConnect, uri.IdnHost, uri.Port, null, proxyUri, GetIdentityIfDefaultCredentialsUsed(_settings._defaultCredentialsUsedForProxy));
-            }
 
             string? sslHostName = null;
             if (HttpUtilities.IsSupportedSecureScheme(uri.Scheme))
@@ -244,51 +153,13 @@ namespace System.Net.Http
                 }
             }
 
-            string identity = GetIdentityIfDefaultCredentialsUsed(proxyUri != null ? _settings._defaultCredentialsUsedForProxy : _settings._defaultCredentialsUsedForServer);
-
-            if (proxyUri != null)
+            if (sslHostName != null)
             {
-                Debug.Assert(HttpUtilities.IsSupportedProxyScheme(proxyUri.Scheme));
-                if (HttpUtilities.IsSocksScheme(proxyUri.Scheme))
-                {
-                    // Socks proxy
-                    if (sslHostName != null)
-                    {
-                        return new HttpConnectionKey(HttpConnectionKind.SslSocksTunnel, uri.IdnHost, uri.Port, sslHostName, proxyUri, identity);
-                    }
-                    else
-                    {
-                        return new HttpConnectionKey(HttpConnectionKind.SocksTunnel, uri.IdnHost, uri.Port, null, proxyUri, identity);
-                    }
-                }
-                else if (sslHostName == null)
-                {
-                    if (HttpUtilities.IsNonSecureWebSocketScheme(uri.Scheme))
-                    {
-                        // Non-secure websocket connection through proxy to the destination.
-                        return new HttpConnectionKey(HttpConnectionKind.ProxyTunnel, uri.IdnHost, uri.Port, null, proxyUri, identity);
-                    }
-                    else
-                    {
-                        // Standard HTTP proxy usage for non-secure requests
-                        // The destination host and port are ignored here, since these connections
-                        // will be shared across any requests that use the proxy.
-                        return new HttpConnectionKey(HttpConnectionKind.Proxy, null, 0, null, proxyUri, identity);
-                    }
-                }
-                else
-                {
-                    // Tunnel SSL connection through proxy to the destination.
-                    return new HttpConnectionKey(HttpConnectionKind.SslProxyTunnel, uri.IdnHost, uri.Port, sslHostName, proxyUri, identity);
-                }
-            }
-            else if (sslHostName != null)
-            {
-                return new HttpConnectionKey(HttpConnectionKind.Https, uri.IdnHost, uri.Port, sslHostName, null, identity);
+                return new HttpConnectionKey(HttpConnectionKind.Https, uri.IdnHost, uri.Port, sslHostName);
             }
             else
             {
-                return new HttpConnectionKey(HttpConnectionKind.Http, uri.IdnHost, uri.Port, null, null, identity);
+                return new HttpConnectionKey(HttpConnectionKind.Http, uri.IdnHost, uri.Port, null);
             }
         }
 
@@ -297,7 +168,7 @@ namespace System.Net.Http
         // When there is no proxy, we need to prioritize the contents of the Host header.
         private static string? GetTelemetryServerAddress(HttpRequestMessage request, HttpConnectionKey key)
         {
-            if (GlobalHttpSettings.MetricsHandler.IsGloballyEnabled || GlobalHttpSettings.DiagnosticsHandler.EnableActivityPropagation)
+            if (GlobalHttpSettings.DiagnosticsHandler.EnableActivityPropagation)
             {
                 Uri? uri = request.RequestUri;
                 Debug.Assert(uri is not null);
@@ -307,12 +178,6 @@ namespace System.Net.Http
                     return key.SslHostName;
                 }
 
-                if (key.ProxyUri is not null && key.Kind == HttpConnectionKind.Proxy)
-                {
-                    // In case there is no tunnel, return the proxy address since the connection is shared.
-                    return key.ProxyUri.IdnHost;
-                }
-
                 string? hostHeader = request.Headers.Host;
                 return hostHeader is null ? uri.IdnHost : HttpUtilities.ParseHostNameFromHeader(hostHeader);
             }
@@ -320,14 +185,14 @@ namespace System.Net.Http
             return null;
         }
 
-        public ValueTask<HttpResponseMessage> SendAsyncCore(HttpRequestMessage request, Uri? proxyUri, bool async, bool doRequestAuth, bool isProxyConnect, CancellationToken cancellationToken)
+        public ValueTask<HttpResponseMessage> SendAsyncCore(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            HttpConnectionKey key = GetConnectionKey(request, proxyUri, isProxyConnect);
+            HttpConnectionKey key = GetConnectionKey(request);
 
             HttpConnectionPool? pool;
             while (!_pools.TryGetValue(key, out pool))
             {
-                pool = new HttpConnectionPool(this, key.Kind, key.Host, key.Port, key.SslHostName, key.ProxyUri, GetTelemetryServerAddress(request, key));
+                pool = new HttpConnectionPool(this, key.Kind, key.Host, key.Port, key.SslHostName, GetTelemetryServerAddress(request, key));
 
                 if (_cleaningTimer == null)
                 {
@@ -356,17 +221,12 @@ namespace System.Net.Http
                 // that need to be closed.
             }
 
-            return pool.SendAsync(request, async, doRequestAuth, cancellationToken);
+            return pool.SendAsync(request, cancellationToken);
         }
 
-        public ValueTask<HttpResponseMessage> SendProxyConnectAsync(HttpRequestMessage request, Uri proxyUri, bool async, CancellationToken cancellationToken)
+        public ValueTask<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            return SendAsyncCore(request, proxyUri, async, doRequestAuth: false, isProxyConnect: true, cancellationToken);
-        }
-
-        public ValueTask<HttpResponseMessage> SendAsync(HttpRequestMessage request, bool async, bool doRequestAuth, CancellationToken cancellationToken)
-        {
-            return SendAsyncCore(request, null, async, doRequestAuth, isProxyConnect: false, cancellationToken);
+            return SendAsyncCore(request, cancellationToken);
         }
 
         /// <summary>Disposes of the pools, disposing of each individual pool.</summary>
@@ -447,24 +307,20 @@ namespace System.Net.Http
             public readonly string? Host;
             public readonly int Port;
             public readonly string? SslHostName;     // null if not SSL
-            public readonly Uri? ProxyUri;
-            public readonly string Identity;
 
-            public HttpConnectionKey(HttpConnectionKind kind, string? host, int port, string? sslHostName, Uri? proxyUri, string identity)
+            public HttpConnectionKey(HttpConnectionKind kind, string? host, int port, string? sslHostName)
             {
                 Kind = kind;
                 Host = host;
                 Port = port;
                 SslHostName = sslHostName;
-                ProxyUri = proxyUri;
-                Identity = identity;
             }
 
             // In the common case, SslHostName (when present) is equal to Host.  If so, don't include in hash.
             public override int GetHashCode() =>
                 (SslHostName == Host ?
-                    HashCode.Combine(Kind, Host, Port, ProxyUri, Identity) :
-                    HashCode.Combine(Kind, Host, Port, SslHostName, ProxyUri, Identity));
+                    HashCode.Combine(Kind, Host, Port) :
+                    HashCode.Combine(Kind, Host, Port, SslHostName));
 
             public override bool Equals([NotNullWhen(true)] object? obj) =>
                 obj is HttpConnectionKey hck &&
@@ -474,9 +330,7 @@ namespace System.Net.Http
                 Kind == other.Kind &&
                 Host == other.Host &&
                 Port == other.Port &&
-                ProxyUri == other.ProxyUri &&
-                SslHostName == other.SslHostName &&
-                Identity == other.Identity;
+                SslHostName == other.SslHostName;
         }
     }
 }

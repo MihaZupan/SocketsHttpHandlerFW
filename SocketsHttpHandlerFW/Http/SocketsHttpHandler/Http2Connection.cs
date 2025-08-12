@@ -20,7 +20,8 @@ namespace System.Net.Http
     internal sealed partial class Http2Connection : HttpConnectionBase
     {
         // Equivalent to the bytes returned from HPackEncoder.EncodeLiteralHeaderFieldWithoutIndexingNewNameToAllocatedArray(":protocol")
-        private static ReadOnlySpan<byte> ProtocolLiteralHeaderBytes => [0x0, 0x9, 0x3a, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x63, 0x6f, 0x6c];
+        private static readonly byte[] s_protocolLiteralHeaderBytes = new byte[] { 0x0, 0x9, 0x3a, 0x70, 0x72, 0x6f, 0x74, 0x6f, 0x63, 0x6f, 0x6c };
+        private static ReadOnlySpan<byte> ProtocolLiteralHeaderBytes => s_protocolLiteralHeaderBytes;
 
         private static readonly TaskCompletionSourceWithCancellation<bool> s_settingsReceivedSingleton = CreateSuccessfullyCompletedTcs();
 
@@ -160,7 +161,7 @@ namespace System.Net.Http
 
             _keepAlivePingDelay = TimeSpanToMs(_pool.Settings._keepAlivePingDelay);
             _keepAlivePingTimeout = TimeSpanToMs(_pool.Settings._keepAlivePingTimeout);
-            _nextPingRequestTimestamp = Environment.TickCount64 + _keepAlivePingDelay;
+            _nextPingRequestTimestamp = EnvironmentEx.TickCount64 + _keepAlivePingDelay;
             _keepAlivePingPolicy = _pool.Settings._keepAlivePingPolicy;
 
             uint maxHeaderListSize = _pool._lastSeenHttp2MaxHeaderListSize;
@@ -753,27 +754,6 @@ namespace System.Net.Http
             Debug.Assert(frameHeader.Type == FrameType.AltSvc);
             Debug.Assert(!Monitor.IsEntered(SyncObject));
 
-            ReadOnlySpan<byte> span = _incomingBuffer.ActiveSpan.Slice(0, frameHeader.PayloadLength);
-
-            if (BinaryPrimitives.TryReadUInt16BigEndian(span, out ushort originLength))
-            {
-                span = span.Slice(2);
-
-                // Check that this ALTSVC frame is valid for our pool's origin. ALTSVC frames can come in one of two ways:
-                //  - On stream 0, the origin will be specified. HTTP/2 can service multiple origins per connection, and so the server can report origins other than what our pool is using.
-                //  - Otherwise, the origin is implicitly defined by the request stream and must be of length 0.
-
-                if ((frameHeader.StreamId != 0 && originLength == 0) || (frameHeader.StreamId == 0 && span.Length >= originLength && span.Slice(0, originLength).SequenceEqual(_pool.Http2AltSvcOriginUri)))
-                {
-                    span = span.Slice(originLength);
-
-                    // The span now contains a string with the same format as Alt-Svc headers.
-
-                    string altSvcHeaderValue = Encoding.ASCII.GetString(span);
-                    _pool.HandleAltSvc(new[] { altSvcHeaderValue }, null);
-                }
-            }
-
             _incomingBuffer.Discard(frameHeader.PayloadLength);
         }
 
@@ -1139,7 +1119,7 @@ namespace System.Net.Http
         internal Task FlushAsync(CancellationToken cancellationToken) =>
             PerformWriteAsync(0, 0, static (_, __) => true, cancellationToken);
 
-        private abstract class WriteQueueEntry : TaskCompletionSource
+        private abstract class WriteQueueEntry : TaskCompletionSource<bool>
         {
             private readonly CancellationTokenRegistration _cancellationRegistration;
 
@@ -1517,37 +1497,13 @@ namespace System.Net.Http
 
             int headerListSize = 3 * HeaderField.RfcOverhead; // Method, Authority, Path
 
-            if (request.HasHeaders)
+            // HTTP2 does not support Transfer-Encoding: chunked, so disable this on the request.
+            if (request.Headers.TransferEncodingChunked == true)
             {
-                // HTTP2 does not support Transfer-Encoding: chunked, so disable this on the request.
-                if (request.Headers.TransferEncodingChunked == true)
-                {
-                    request.Headers.TransferEncodingChunked = false;
-                }
-
-                if (request.Headers.Protocol is string protocol)
-                {
-                    WriteBytes(ProtocolLiteralHeaderBytes, ref headerBuffer);
-                    Encoding? protocolEncoding = _pool.Settings._requestHeaderEncodingSelector?.Invoke(":protocol", request);
-                    WriteLiteralHeaderValue(protocol, protocolEncoding, ref headerBuffer);
-                    headerListSize += HeaderField.RfcOverhead;
-                }
-
-                headerListSize += WriteHeaderCollection(request, request.Headers, ref headerBuffer);
+                request.Headers.TransferEncodingChunked = false;
             }
 
-            // Determine cookies to send.
-            if (_pool.Settings._useCookies)
-            {
-                string cookiesFromContainer = _pool.Settings._cookieContainer!.GetCookieHeader(request.RequestUri);
-                if (cookiesFromContainer != string.Empty)
-                {
-                    WriteBytes(KnownHeaders.Cookie.Http2EncodedName, ref headerBuffer);
-                    Encoding? cookieEncoding = _pool.Settings._requestHeaderEncodingSelector?.Invoke(KnownHeaders.Cookie.Name, request);
-                    WriteLiteralHeaderValue(cookiesFromContainer, cookieEncoding, ref headerBuffer);
-                    headerListSize += HttpKnownHeaderNames.Cookie.Length + HeaderField.RfcOverhead;
-                }
-            }
+            headerListSize += WriteHeaderCollection(request, request.Headers, ref headerBuffer);
 
             if (request.Content == null)
             {
@@ -1987,9 +1943,8 @@ namespace System.Net.Http
 
         // Note that this is safe to be called concurrently by multiple threads.
 
-        public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, bool async, CancellationToken cancellationToken)
+        public async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Debug.Assert(async);
             Debug.Assert(!_pool.HasSyncObjLock);
             if (NetEventSource.Log.IsEnabled()) Trace($"Sending request: {request}");
             if (ConnectionSetupActivity is not null) ConnectionSetupDistributedTracing.AddConnectionLinkToRequestActivity(ConnectionSetupActivity);
@@ -1997,10 +1952,10 @@ namespace System.Net.Http
             try
             {
                 // Send request headers
-                bool shouldExpectContinue = (request.Content != null && request.HasHeaders && request.Headers.ExpectContinue == true);
-                Http2Stream http2Stream = await SendHeadersAsync(request, cancellationToken, mustFlush: shouldExpectContinue || request.IsExtendedConnectRequest).ConfigureAwait(false);
+                bool shouldExpectContinue = (request.Content != null && request.Headers.ExpectContinue == true);
+                Http2Stream http2Stream = await SendHeadersAsync(request, cancellationToken, mustFlush: shouldExpectContinue).ConfigureAwait(false);
 
-                bool duplex = request.Content != null && request.Content.AllowDuplex;
+                bool duplex = request.Content != null;
 
                 // If we have duplex content, then don't propagate the cancellation to the request body task.
                 // If cancellation occurs before we receive the response headers, then we will cancel the request body anyway.
@@ -2089,7 +2044,7 @@ namespace System.Net.Http
 
         private void RefreshPingTimestamp()
         {
-            _nextPingRequestTimestamp = Environment.TickCount64 + _keepAlivePingDelay;
+            _nextPingRequestTimestamp = EnvironmentEx.TickCount64 + _keepAlivePingDelay;
         }
 
         private void ProcessPingAck(long payload)
@@ -2123,7 +2078,7 @@ namespace System.Net.Http
                 }
             }
 
-            long now = Environment.TickCount64;
+            long now = EnvironmentEx.TickCount64;
             switch (_keepAliveState)
             {
                 case KeepAliveState.None:

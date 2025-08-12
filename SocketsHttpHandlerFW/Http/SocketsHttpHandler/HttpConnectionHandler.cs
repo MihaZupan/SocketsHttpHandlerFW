@@ -9,18 +9,15 @@ namespace System.Net.Http
     internal sealed class HttpConnectionHandler : HttpMessageHandlerStage
     {
         private readonly HttpConnectionPoolManager _poolManager;
-        private readonly bool _doRequestAuth;
 
-        public HttpConnectionHandler(HttpConnectionPoolManager poolManager, bool doRequestAuth)
+        public HttpConnectionHandler(HttpConnectionPoolManager poolManager)
         {
             _poolManager = poolManager;
-            _doRequestAuth = doRequestAuth;
         }
 
         internal override ValueTask<HttpResponseMessage> SendAsync(HttpRequestMessage request, bool async, CancellationToken cancellationToken)
         {
-            bool doRequestAuth = _doRequestAuth && !request.IsAuthDisabled();
-            return _poolManager.SendAsync(request, async, doRequestAuth, cancellationToken);
+            return _poolManager.SendAsync(request, cancellationToken);
         }
 
         protected override void Dispose(bool disposing)

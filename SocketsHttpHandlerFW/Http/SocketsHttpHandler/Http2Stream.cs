@@ -165,14 +165,14 @@ namespace System.Net.Http
                 Debug.Assert(_response != null);
                 HttpResponseMessage r = _response;
                 _response = null;
-                return r;
+                return r!;
             }
 
             public async Task SendRequestBodyAsync(CancellationToken cancellationToken)
             {
                 // Extended connect requests will use the response content stream for bidirectional communication.
                 // Ignore any content set for such requests, as it has no defined semantics.
-                if (_request.Content == null || _request.IsExtendedConnectRequest)
+                if (_request.Content == null)
                 {
                     Debug.Assert(_requestCompletionState == StreamCompletionState.Completed);
                     return;
@@ -249,7 +249,6 @@ namespace System.Net.Http
                             // and we also don't want to propagate any error to the caller, in particular for non-duplex scenarios.
                             Debug.Assert(_responseCompletionState == StreamCompletionState.Completed);
                             _requestCompletionState = StreamCompletionState.Completed;
-                            Debug.Assert(!ConnectProtocolEstablished);
                             Complete();
                             return;
                         }
@@ -261,7 +260,6 @@ namespace System.Net.Http
 
                         _requestCompletionState = StreamCompletionState.Failed;
                         SendReset();
-                        Debug.Assert(!ConnectProtocolEstablished);
                         Complete();
                     }
 
@@ -314,7 +312,6 @@ namespace System.Net.Http
 
                         if (complete)
                         {
-                            Debug.Assert(!ConnectProtocolEstablished);
                             Complete();
                         }
                     }
@@ -429,10 +426,7 @@ namespace System.Net.Http
                         // called from CloseResponseBody(), as CloseResponseBody() is *always* called
                         // from Extended CONNECT stream's Dispose().
 
-                        if (!ConnectProtocolEstablished)
-                        {
-                            Complete();
-                        }
+                        Complete();
                     }
                 }
 
@@ -492,7 +486,7 @@ namespace System.Net.Http
             private const int FirstHPackNormalHeaderId = 15;
             private const int LastHPackNormalHeaderId = 61;
 
-            private static ReadOnlySpan<int> HpackStaticStatusCodeTable => [200, 204, 206, 304, 400, 404, 500];
+            private static readonly int[] HpackStaticStatusCodeTable = new[] { 200, 204, 206, 304, 400, 404, 500 };
 
             private static readonly (HeaderDescriptor descriptor, byte[] value)[] s_hpackStaticHeaderTable = new (HeaderDescriptor, byte[])[LastHPackNormalHeaderId - FirstHPackNormalHeaderId + 1]
             {
@@ -830,7 +824,7 @@ namespace System.Net.Http
                         // The streaming in both ways happens over the single "response" stream instance, which makes
                         // _requestCompletionState *not indicative* of the actual state of the write side of the stream.
 
-                        if (_requestCompletionState == StreamCompletionState.Completed && !ConnectProtocolEstablished)
+                        if (_requestCompletionState == StreamCompletionState.Completed)
                         {
                             Complete();
                         }
@@ -904,7 +898,7 @@ namespace System.Net.Http
                         // The streaming in both ways happens over the single "response" stream instance, which makes
                         // _requestCompletionState *not indicative* of the actual state of the write side of the stream.
 
-                        if (_requestCompletionState == StreamCompletionState.Completed && !ConnectProtocolEstablished)
+                        if (_requestCompletionState == StreamCompletionState.Completed)
                         {
                             Complete();
                         }
@@ -1069,11 +1063,7 @@ namespace System.Net.Http
                 Debug.Assert(_response != null && _response.Content != null);
                 // Start to process the response body.
                 var responseContent = (HttpConnectionResponseContent)_response.Content;
-                if (ConnectProtocolEstablished)
-                {
-                    responseContent.SetStream(new Http2ReadWriteStream(this, closeResponseBodyOnDispose: true));
-                }
-                else if (emptyResponse)
+                if (emptyResponse)
                 {
                     // If there are any trailers, copy them over to the response.  Normally this would be handled by
                     // the response stream hitting EOF, but if there is no response body, we do it here.
@@ -1085,12 +1075,6 @@ namespace System.Net.Http
                     responseContent.SetStream(new Http2ReadStream(this));
                 }
                 if (NetEventSource.Log.IsEnabled()) Trace($"Received response: {_response}");
-
-                // Process Set-Cookie headers.
-                if (_connection._pool.Settings._useCookies)
-                {
-                    CookieHelper.ProcessReceivedCookies(_response, _connection._pool.Settings._cookieContainer!);
-                }
             }
 
             private (bool wait, int bytesRead) TryReadFromBuffer(Span<byte> buffer, bool partOfSyncRead = false)
@@ -1319,12 +1303,6 @@ namespace System.Net.Http
                 // (unless we've received RST_STREAM before) and *abortively* closes the read side
                 // of the stream (unless we've received EOS before).
 
-                if (ConnectProtocolEstablished && _resetException is null)
-                {
-                    // Gracefully close the write side of the Extended CONNECT stream
-                    _connection.LogExceptions(_connection.SendEndStreamAsync(StreamId));
-                }
-
                 // Check if the response body has been fully consumed.
                 bool fullyConsumed = false;
                 Debug.Assert(!Monitor.IsEntered(SyncObject));
@@ -1352,12 +1330,6 @@ namespace System.Net.Http
 
                 lock (SyncObject)
                 {
-                    if (ConnectProtocolEstablished)
-                    {
-                        // This should be the only place where Extended Connect stream is completed
-                        Complete();
-                    }
-
                     _responseBuffer.Dispose();
                 }
             }
@@ -1455,8 +1427,6 @@ namespace System.Net.Http
 
                 public override bool CanWrite => false;
 
-                public override void Write(ReadOnlySpan<byte> buffer) => throw new NotSupportedException(SR.net_http_content_readonly_stream);
-
                 public override ValueTask WriteAsync(ReadOnlyMemory<byte> destination, CancellationToken cancellationToken) => ValueTask.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_readonly_stream)));
             }
 
@@ -1474,11 +1444,7 @@ namespace System.Net.Http
 
                 public override bool CanRead => false;
 
-                public override int Read(Span<byte> buffer) => throw new NotSupportedException(SR.net_http_content_writeonly_stream);
-
                 public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) => ValueTask.FromException<int>(ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_writeonly_stream)));
-
-                public override void CopyTo(Stream destination, int bufferSize) => throw new NotSupportedException(SR.net_http_content_writeonly_stream);
 
                 public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) => Task.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_writeonly_stream)));
 
@@ -1504,8 +1470,8 @@ namespace System.Net.Http
                 {
                     Debug.Assert(http2Stream != null);
                     Debug.Assert(http2Stream._response != null);
-                    _http2Stream = http2Stream;
-                    _responseMessage = _http2Stream._response;
+                    _http2Stream = http2Stream!;
+                    _responseMessage = _http2Stream._response!;
                     CloseResponseBodyOnDispose = closeResponseBodyOnDispose;
                 }
 
@@ -1522,7 +1488,7 @@ namespace System.Net.Http
                     }
                 }
 
-                protected bool CloseResponseBodyOnDispose { get; private init; }
+                protected bool CloseResponseBodyOnDispose { get; set; }
 
                 protected override void Dispose(bool disposing)
                 {
@@ -1548,14 +1514,6 @@ namespace System.Net.Http
                 public override bool CanRead => _http2Stream != null;
                 public override bool CanWrite => _http2Stream != null;
 
-                public override int Read(Span<byte> destination)
-                {
-                    Http2Stream? http2Stream = _http2Stream;
-                    ObjectDisposedException.ThrowIf(http2Stream is null, this);
-
-                    return http2Stream.ReadData(destination, _responseMessage);
-                }
-
                 public override ValueTask<int> ReadAsync(Memory<byte> destination, CancellationToken cancellationToken)
                 {
                     Http2Stream? http2Stream = _http2Stream;
@@ -1571,13 +1529,6 @@ namespace System.Net.Http
                     }
 
                     return http2Stream.ReadDataAsync(destination, _responseMessage, cancellationToken);
-                }
-
-                public override void CopyTo(Stream destination, int bufferSize)
-                {
-                    ValidateCopyToArguments(destination, bufferSize);
-                    Http2Stream http2Stream = _http2Stream ?? throw ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2ReadStream)));
-                    http2Stream.CopyTo(_responseMessage, destination, bufferSize);
                 }
 
                 public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)

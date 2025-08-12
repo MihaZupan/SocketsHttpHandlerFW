@@ -19,7 +19,7 @@ namespace System.Net.Http
             Debug.Assert(maxAutomaticRedirections > 0);
 
             _maxAutomaticRedirections = maxAutomaticRedirections;
-            _innerHandler = innerHandler;
+            _innerHandler = innerHandler!;
         }
 
         internal override async ValueTask<HttpResponseMessage> SendAsync(HttpRequestMessage request, bool async, CancellationToken cancellationToken)
@@ -29,7 +29,7 @@ namespace System.Net.Http
             uint redirectCount = 0;
             Uri? redirectUri;
             Debug.Assert(request.RequestUri != null);
-            while ((redirectUri = GetUriForRedirect(request.RequestUri, response)) != null)
+            while ((redirectUri = GetUriForRedirect(request.RequestUri!, response)) != null)
             {
                 redirectCount++;
 
@@ -163,9 +163,9 @@ namespace System.Net.Http
         }
 
         internal void Trace(string message, int requestId, [CallerMemberName] string? memberName = null) =>
-            NetEventSource.Log.HandlerMessage(0, 0, requestId, memberName, ToString() + ": " + message);
+            NetEventSource.Log.HandlerMessage(0, 0, requestId, memberName, message);
 
         internal void TraceError(string message, int requestId, [CallerMemberName] string? memberName = null) =>
-            NetEventSource.Log.HandlerMessageError(0, 0, requestId, memberName, ToString() + ": " + message);
+            NetEventSource.Log.HandlerMessageError(0, 0, requestId, memberName, message);
     }
 }

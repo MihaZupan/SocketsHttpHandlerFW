@@ -26,56 +26,17 @@ namespace System.Net.Http
         /// <summary>Queue of requests waiting for an HTTP/2 connection.</summary>
         private RequestQueue<Http2Connection?> _http2RequestQueue;
 
-        private byte[]? _http2AltSvcOriginUri;
         internal readonly byte[]? _http2EncodedAuthorityHostHeader;
-
-        /// <summary>
-        /// An ASCII origin string per RFC 6454 Section 6.2, in format &lt;scheme&gt;://&lt;host&gt;[:&lt;port&gt;]
-        /// </summary>
-        /// <remarks>
-        /// Used by <see cref="Http2Connection"/> to test ALTSVC frames for our origin.
-        /// </remarks>
-        public byte[] Http2AltSvcOriginUri
-        {
-            get
-            {
-                if (_http2AltSvcOriginUri == null)
-                {
-                    var sb = new StringBuilder();
-
-                    sb.Append(IsSecure ? "https://" : "http://")
-                      .Append(_originAuthority.IdnHost);
-
-                    if (!IsDefaultPort)
-                    {
-                        sb.Append(CultureInfo.InvariantCulture, $":{_originAuthority.Port}");
-                    }
-
-                    _http2AltSvcOriginUri = Encoding.ASCII.GetBytes(sb.ToString());
-                }
-
-                return _http2AltSvcOriginUri;
-            }
-        }
 
         private bool EnableMultipleHttp2Connections => _poolManager.Settings.EnableMultipleHttp2Connections;
 
         private bool TryGetPooledHttp2Connection(HttpRequestMessage request, [NotNullWhen(true)] out Http2Connection? connection, out HttpConnectionWaiter<Http2Connection?>? waiter)
         {
-            Debug.Assert(_kind == HttpConnectionKind.Https || _kind == HttpConnectionKind.SslProxyTunnel || _kind == HttpConnectionKind.Http || _kind == HttpConnectionKind.SocksTunnel || _kind == HttpConnectionKind.SslSocksTunnel);
-
             // Look for a usable connection.
             while (true)
             {
                 lock (SyncObj)
                 {
-                    if (!_http2Enabled)
-                    {
-                        waiter = null;
-                        connection = null;
-                        return false;
-                    }
-
                     int availableConnectionCount = _availableHttp2Connections?.Count ?? 0;
                     if (availableConnectionCount > 0)
                     {
@@ -227,7 +188,7 @@ namespace System.Net.Http
             else
             {
                 Debug.Assert(connectionException is not null);
-                HandleHttp2ConnectionFailure(waiter, connectionException);
+                HandleHttp2ConnectionFailure(waiter, connectionException!);
             }
         }
 
@@ -389,7 +350,7 @@ namespace System.Net.Http
 
                 HttpRequestException hre = new HttpRequestExceptionEx(SR.net_http_http2_connection_not_established);
                 ExceptionDispatchInfoEx.SetCurrentStackTrace(hre);
-                HandleHttp2ConnectionFailure(initialRequestWaiter, hre);
+                HandleHttp2ConnectionFailure(initialRequestWaiter!, hre);
             }
             else
             {
