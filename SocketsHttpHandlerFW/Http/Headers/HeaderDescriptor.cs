@@ -100,36 +100,6 @@ namespace System.Net.Http.Headers
             return true;
         }
 
-        internal static bool TryGetStaticQPackHeader(int index, out HeaderDescriptor descriptor, [NotNullWhen(true)] out string? knownValue)
-        {
-            Debug.Assert(index >= 0);
-
-            // Micro-opt: store field to variable to prevent Length re-read and use unsigned to avoid bounds check.
-            (HeaderDescriptor descriptor, string value)[] qpackStaticTable = QPackStaticTable.HeaderLookup;
-            Debug.Assert(qpackStaticTable.Length == 99);
-
-            uint uindex = (uint)index;
-
-            if (uindex < (uint)qpackStaticTable.Length)
-            {
-                (descriptor, knownValue) = qpackStaticTable[uindex];
-                return true;
-            }
-            else
-            {
-                descriptor = default;
-                knownValue = null;
-                return false;
-            }
-        }
-
-        public HeaderDescriptor AsCustomHeader()
-        {
-            Debug.Assert(_descriptor is KnownHeader);
-            Debug.Assert(HeaderType != HttpHeaderType.Custom);
-            return new HeaderDescriptor(Name, customHeader: true);
-        }
-
         public string GetHeaderValue(ReadOnlySpan<byte> headerValue, Encoding? valueEncoding)
         {
             if (headerValue.Length == 0)

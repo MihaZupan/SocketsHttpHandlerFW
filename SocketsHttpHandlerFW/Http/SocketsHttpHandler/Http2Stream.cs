@@ -693,19 +693,19 @@ namespace System.Net.Http
                     {
                         Debug.Assert(_trailers != null);
                         string headerValue = descriptor.GetHeaderValue(value, valueEncoding);
-                        _trailers.TryAddWithoutValidation((descriptor.HeaderType & HttpHeaderType.Request) == HttpHeaderType.Request ? descriptor.AsCustomHeader() : descriptor, headerValue);
+                        _trailers.TryAddWithoutValidation(descriptor.Name, headerValue);
                     }
                     else if ((descriptor.HeaderType & HttpHeaderType.Content) == HttpHeaderType.Content)
                     {
                         Debug.Assert(_response != null && _response.Content != null);
                         string headerValue = descriptor.GetHeaderValue(value, valueEncoding);
-                        _response.Content.Headers.TryAddWithoutValidation(descriptor, headerValue);
+                        _response.Content.Headers.TryAddWithoutValidation(descriptor.Name, headerValue);
                     }
                     else
                     {
                         Debug.Assert(_response != null);
                         string headerValue = _connection.GetResponseHeaderValueWithCaching(descriptor, value, valueEncoding);
-                        _response.Headers.TryAddWithoutValidation((descriptor.HeaderType & HttpHeaderType.Request) == HttpHeaderType.Request ? descriptor.AsCustomHeader() : descriptor, headerValue);
+                        _response.Headers.TryAddWithoutValidation(descriptor.Name, headerValue);
                     }
                 }
             }
@@ -1427,7 +1427,7 @@ namespace System.Net.Http
 
                 public override bool CanWrite => false;
 
-                public override ValueTask WriteAsync(ReadOnlyMemory<byte> destination, CancellationToken cancellationToken) => ValueTask.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_readonly_stream)));
+                public override ValueTask WriteAsync(ReadOnlyMemory<byte> destination, CancellationToken cancellationToken) => ValueTaskEx.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_readonly_stream)));
             }
 
             private sealed class Http2WriteStream : Http2ReadWriteStream
@@ -1444,7 +1444,7 @@ namespace System.Net.Http
 
                 public override bool CanRead => false;
 
-                public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) => ValueTask.FromException<int>(ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_writeonly_stream)));
+                public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) => ValueTaskEx.FromException<int>(ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_writeonly_stream)));
 
                 public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) => Task.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_writeonly_stream)));
 
@@ -1454,7 +1454,7 @@ namespace System.Net.Http
 
                     if ((ulong)BytesWritten > (ulong)ContentLength) // If ContentLength == -1, this will always be false
                     {
-                        return ValueTask.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new HttpRequestExceptionEx(SR.net_http_content_write_larger_than_content_length)));
+                        return ValueTaskEx.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new HttpRequestExceptionEx(SR.net_http_content_write_larger_than_content_length)));
                     }
 
                     return base.WriteAsync(buffer, cancellationToken);
@@ -1520,12 +1520,12 @@ namespace System.Net.Http
 
                     if (http2Stream == null)
                     {
-                        return ValueTask.FromException<int>(ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2ReadStream))));
+                        return ValueTaskEx.FromException<int>(ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2ReadStream))));
                     }
 
                     if (cancellationToken.IsCancellationRequested)
                     {
-                        return ValueTask.FromCanceled<int>(cancellationToken);
+                        return ValueTaskEx.FromCanceled<int>(cancellationToken);
                     }
 
                     return http2Stream.ReadDataAsync(destination, _responseMessage, cancellationToken);
@@ -1533,7 +1533,8 @@ namespace System.Net.Http
 
                 public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
                 {
-                    ValidateCopyToArguments(destination, bufferSize);
+                    //ValidateCopyToArguments(destination, bufferSize);
+
                     Http2Stream? http2Stream = _http2Stream;
                     return
                         http2Stream is null ? Task.FromException<int>(ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2ReadStream)))) :
@@ -1548,7 +1549,7 @@ namespace System.Net.Http
 
                     if (http2Stream == null)
                     {
-                        return ValueTask.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2WriteStream))));
+                        return ValueTaskEx.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2WriteStream))));
                     }
 
                     return http2Stream.SendDataAsync(buffer, cancellationToken);

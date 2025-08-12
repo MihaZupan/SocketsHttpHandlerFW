@@ -386,7 +386,7 @@ namespace System.Net.Http
             return _handler;
         }
 
-        protected internal override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             ArgumentNullExceptionEx.ThrowIfNull(request);
 

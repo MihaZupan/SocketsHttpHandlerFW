@@ -144,7 +144,8 @@ namespace System.Net.Http
             CancellationTokenSource cts = GetConnectTimeoutCancellationTokenSource(waiter);
             try
             {
-                (Stream stream, TransportContext? transportContext, Activity? activity, IPEndPoint? remoteEndPoint) = await ConnectAsync(queueItem.Request, true, cts.Token).ConfigureAwait(false);
+                (Stream stream, TransportContext? transportContext, Activity? activity) = await ConnectAsync(queueItem.Request, true, cts.Token).ConfigureAwait(false);
+                IPEndPoint? remoteEndPoint = null;
 
                 if (IsSecure)
                 {

@@ -9,21 +9,46 @@ namespace System.Net.Http
 {
     internal static class HttpRuleParser
     {
-        // token = 1*<any CHAR except CTLs or separators>
-        // CTL = <any US-ASCII control character (octets 0 - 31) and DEL (127)>
-        private static readonly SearchValues<char> s_tokenChars =
-            SearchValues.Create("!#$%&'*+-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ^_`abcdefghijklmnopqrstuvwxyz|~");
+        private static readonly bool[] s_tokenBytes;
 
-        private static readonly SearchValues<byte> s_tokenBytes =
-            SearchValues.Create("!#$%&'*+-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ^_`abcdefghijklmnopqrstuvwxyz|~"u8);
+        static HttpRuleParser()
+        {
+            s_tokenBytes = new bool[256];
+
+            foreach (char c in "!#$%&'*+-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ^_`abcdefghijklmnopqrstuvwxyz|~")
+            {
+                s_tokenBytes[c] = true;
+            }
+        }
 
         internal static Encoding DefaultHttpEncoding => Encoding.Latin1;
 
-        internal static bool IsToken(ReadOnlySpan<char> input) =>
-            !input.ContainsAnyExcept(s_tokenChars);
+        internal static bool IsToken(ReadOnlySpan<char> input)
+        {
+            for (int i = 0; i < input.Length; i++)
+            {
+                char c = input[i];
+                if (c >= 127 || !s_tokenBytes[c])
+                {
+                    return false;
+                }
+            }
 
-        internal static bool IsToken(ReadOnlySpan<byte> input) =>
-            !input.ContainsAnyExcept(s_tokenBytes);
+            return false;
+        }
+
+        internal static bool IsToken(ReadOnlySpan<byte> input)
+        {
+            for (int i = 0; i < input.Length; i++)
+            {
+                if (!s_tokenBytes[input[i]])
+                {
+                    return false;
+                }
+            }
+
+            return false;
+        }
 
         internal static string GetTokenString(ReadOnlySpan<byte> input)
         {

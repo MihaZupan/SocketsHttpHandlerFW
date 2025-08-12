@@ -1228,7 +1228,7 @@ namespace System.Net.Http
                                     // Invoke the callback with the supplied state and the target write buffer.
                                     bool flush = writeEntry.InvokeWriteAction(_outgoingBuffer.AvailableMemorySliced(writeBytes));
 
-                                    writeEntry.SetResult();
+                                    writeEntry.SetResult(false);
 
                                     _outgoingBuffer.Commit(writeBytes);
                                     _lastPendingWriterShouldFlush |= flush;

@@ -20,7 +20,7 @@ namespace System.Net.Http
         public override void Close() { /* nop */ }
 
         public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) =>
-            cancellationToken.IsCancellationRequested ? ValueTask.FromCanceled<int>(cancellationToken) :
+            cancellationToken.IsCancellationRequested ? ValueTaskEx.FromCanceled<int>(cancellationToken) :
             new ValueTask<int>(0);
 
         public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)

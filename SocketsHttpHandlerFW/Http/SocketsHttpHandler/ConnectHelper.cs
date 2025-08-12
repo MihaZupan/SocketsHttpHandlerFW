@@ -79,7 +79,7 @@ namespace System.Net.Http
         {
             return CancellationHelper.ShouldWrapInOperationCanceledException(exception, cancellationToken) ?
                 CancellationHelper.CreateOperationCanceledException(exception, cancellationToken) :
-                new HttpRequestExceptionEx(DeduceError(exception), $"{exception.Message} ({host}:{port})", exception, RequestRetryType.RetryOnNextProxy);
+                new HttpRequestExceptionEx(DeduceError(exception), $"{exception.Message} ({host}:{port})", exception);
 
             static HttpRequestError DeduceError(Exception exception)
             {

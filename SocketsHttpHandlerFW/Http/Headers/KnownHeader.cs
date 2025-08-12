@@ -15,7 +15,7 @@ namespace System.Net.Http.Headers
         public KnownHeader(string name, HttpHeaderType headerType, HttpHeaderParser? parser, string[]? knownValues = null, int? http2StaticTableIndex = null, int? http3StaticTableIndex = null)
         {
             Debug.Assert(!string.IsNullOrEmpty(name));
-            Debug.Assert(name[0] == ':' || HttpRuleParser.IsToken(name));
+            Debug.Assert(name[0] == ':' || HttpRuleParser.IsToken(name.AsSpan()));
 
             Name = name;
             HeaderType = headerType;
@@ -23,13 +23,6 @@ namespace System.Net.Http.Headers
             KnownValues = knownValues;
 
             Initialize(http2StaticTableIndex, http3StaticTableIndex);
-
-            var asciiBytesWithColonSpace = new byte[name.Length + 2]; // + 2 for ':' and ' '
-            int asciiBytes = Encoding.ASCII.GetBytes(name, asciiBytesWithColonSpace);
-            Debug.Assert(asciiBytes == name.Length);
-            asciiBytesWithColonSpace[asciiBytesWithColonSpace.Length - 2] = (byte)':';
-            asciiBytesWithColonSpace[asciiBytesWithColonSpace.Length - 1] = (byte)' ';
-            AsciiBytesWithColonSpace = asciiBytesWithColonSpace;
         }
 
         partial void Initialize(int? http2StaticTableIndex, int? http3StaticTableIndex);
@@ -42,7 +35,6 @@ namespace System.Net.Http.Headers
         /// If a raw string is a known value, this instance will be returned rather than allocating a new string.
         /// </summary>
         public string[]? KnownValues { get; }
-        public byte[] AsciiBytesWithColonSpace { get; }
         public HeaderDescriptor Descriptor => new HeaderDescriptor(this);
     }
 }
