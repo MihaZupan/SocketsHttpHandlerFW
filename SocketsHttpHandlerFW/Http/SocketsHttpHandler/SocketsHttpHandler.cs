@@ -434,7 +434,7 @@ namespace System.Net.Http
 
         private static Exception? ValidateAndNormalizeRequest(HttpRequestMessage request)
         {
-            if (request.Version != HttpVersion.Version10 && request.Version != HttpVersion.Version11 && request.Version != HttpVersionEx.Version20 && request.Version != HttpVersion.Version30)
+            if (request.Version != HttpVersionEx.Version20)
             {
                 return ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_unsupported_version));
             }

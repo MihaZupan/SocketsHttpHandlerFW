@@ -39,8 +39,6 @@ namespace System.Net.Http
 
         internal DistributedContextPropagator? _activityHeadersPropagator = DistributedContextPropagator.Current;
 
-        internal Version _maxHttpVersion;
-
         internal bool _enableMultipleHttp2Connections;
 
         internal Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>>? _connectCallback;
@@ -50,16 +48,6 @@ namespace System.Net.Http
 
         // Http2 flow control settings:
         internal int _initialHttp2StreamWindowSize = HttpHandlerDefaults.DefaultInitialHttp2StreamWindowSize;
-
-        public HttpConnectionSettings()
-        {
-            bool allowHttp2 = GlobalHttpSettings.SocketsHttpHandler.AllowHttp2;
-            bool allowHttp3 = GlobalHttpSettings.SocketsHttpHandler.AllowHttp3;
-            _maxHttpVersion =
-                allowHttp3 && allowHttp2 ? HttpVersion.Version30 :
-                allowHttp2 ? HttpVersionEx.Version20 :
-                HttpVersion.Version11;
-        }
 
         /// <summary>Creates a copy of the settings but with some values normalized to suit the implementation.</summary>
         public HttpConnectionSettings CloneAndNormalize()
@@ -71,7 +59,6 @@ namespace System.Net.Http
                 _expect100ContinueTimeout = _expect100ContinueTimeout,
                 _maxAutomaticRedirections = _maxAutomaticRedirections,
                 _maxConnectionsPerServer = _maxConnectionsPerServer,
-                _maxHttpVersion = _maxHttpVersion,
                 _maxResponseDrainSize = _maxResponseDrainSize,
                 _maxResponseDrainTime = _maxResponseDrainTime,
                 _maxResponseHeadersLength = _maxResponseHeadersLength,

@@ -189,25 +189,14 @@ namespace System.Net.Http
                 {
                     SslStream sslStream = (SslStream)stream;
 
-                    if (sslStream.NegotiatedApplicationProtocol == SslApplicationProtocol.Http2)
+                    if (sslStream.SslProtocol < SslProtocols.Tls12)
                     {
-                        // The server accepted our request for HTTP2.
-
-                        if (sslStream.SslProtocol < SslProtocols.Tls12)
-                        {
-                            stream.Dispose();
-                            connectionException = new HttpRequestExceptionEx(SR.Format(SR.net_ssl_http2_requires_tls12, sslStream.SslProtocol));
-                        }
-                        else
-                        {
-                            connection = await ConstructHttp2ConnectionAsync(stream, queueItem.Request, activity, remoteEndPoint, cts.Token).ConfigureAwait(false);
-                        }
+                        stream.Dispose();
+                        connectionException = new HttpRequestExceptionEx(SR.Format(SR.net_ssl_http2_requires_tls12, sslStream.SslProtocol));
                     }
                     else
                     {
-                        // We established an SSL connection, but the server denied our request for HTTP2.
-                        await HandleHttp11Downgrade(queueItem.Request, stream, transportContext, activity, remoteEndPoint, cts.Token).ConfigureAwait(false);
-                        return;
+                        connection = await ConstructHttp2ConnectionAsync(stream, queueItem.Request, activity, remoteEndPoint, cts.Token).ConfigureAwait(false);
                     }
                 }
                 else
@@ -282,52 +271,6 @@ namespace System.Net.Http
                 _pendingHttp2Connection = false;
 
                 CheckForHttp2ConnectionInjection();
-            }
-        }
-
-        private async Task HandleHttp11Downgrade(HttpRequestMessage request, Stream stream, TransportContext? transportContext, Activity? activity, IPEndPoint? remoteEndPoint, CancellationToken cancellationToken)
-        {
-            if (NetEventSource.Log.IsEnabled()) Trace("Server does not support HTTP2; disabling HTTP2 use and proceeding with HTTP/1.1 connection");
-
-            bool canUse = true;
-            HttpConnectionWaiter<Http2Connection?>? waiter = null;
-            lock (SyncObj)
-            {
-                Debug.Assert(_pendingHttp2Connection);
-                Debug.Assert(_associatedHttp2ConnectionCount > 0);
-
-                // Server does not support HTTP2. Disable further HTTP2 attempts.
-                _associatedHttp2ConnectionCount--;
-                _pendingHttp2Connection = false;
-
-                // We are already at the limit for HTTP/1.1 connections, so do not proceed with this connection.
-                canUse = false;
-
-                _http2RequestQueue.TryDequeueWaiter(this, out waiter);
-            }
-
-            // Signal to any queued HTTP2 requests that they must downgrade.
-            while (waiter is not null)
-            {
-                if (NetEventSource.Log.IsEnabled()) Trace("Downgrading queued HTTP2 request to HTTP/1.1");
-
-                // We are done with the HTTP2 connection attempt, no point to cancel it.
-                Volatile.Write(ref waiter.ConnectionCancellationTokenSource, null);
-
-                // We don't care if this fails; that means the request was previously canceled or handled by a different connection.
-                waiter.TrySetResult(null);
-
-                lock (SyncObj)
-                {
-                    _http2RequestQueue.TryDequeueWaiter(this, out waiter);
-                }
-            }
-
-            if (!canUse)
-            {
-                if (NetEventSource.Log.IsEnabled()) Trace("Discarding downgraded HTTP/1.1 connection because HTTP/1.1 connection limit is exceeded");
-                stream.Dispose();
-                return;
             }
         }
 

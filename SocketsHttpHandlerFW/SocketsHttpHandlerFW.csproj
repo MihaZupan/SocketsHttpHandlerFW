@@ -7,7 +7,7 @@
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <LangVersion>9.0</LangVersion>
     <Nullable>enable</Nullable>
-    <NoWarn>$(NoWarn);IDE0130;CS3021</NoWarn>
+    <NoWarn>$(NoWarn);IDE0130;CS3021;CS8600;CS8601;CS8602</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

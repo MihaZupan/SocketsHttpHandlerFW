@@ -108,13 +108,9 @@ namespace System.Net.Http
 
                 // Extended connect requests will use the response content stream for bidirectional communication.
                 // We will ignore any content set for such requests in SendRequestBodyAsync, as it has no defined semantics.
-                if (_request.Content == null || _request.IsExtendedConnectRequest)
+                if (_request.Content == null)
                 {
                     _requestCompletionState = StreamCompletionState.Completed;
-                    if (_request.IsExtendedConnectRequest)
-                    {
-                        _requestBodyCancellationSource = new CancellationTokenSource();
-                    }
                 }
                 else
                 {
@@ -127,7 +123,7 @@ namespace System.Net.Http
                     // for either disposal or issuing cancellation).
                     _requestBodyCancellationSource = new CancellationTokenSource();
 
-                    if (_request.HasHeaders && _request.Headers.ExpectContinue == true)
+                    if (_request.Headers.ExpectContinue == true)
                     {
                         // Create a TCS for handling Expect: 100-continue semantics. See WaitFor100ContinueAsync.
                         // Note we need to create this in the constructor, because we can receive a 100 Continue response at any time after the constructor finishes.
@@ -159,8 +155,6 @@ namespace System.Net.Http
             public bool ExpectResponseData => _responseProtocolState == ResponseProtocolState.ExpectingData;
 
             public Http2Connection Connection => _connection;
-
-            public bool ConnectProtocolEstablished { get; private set; }
 
             public HttpResponseMessage GetAndClearResponse()
             {
@@ -655,11 +649,6 @@ namespace System.Net.Http
                     }
                     else
                     {
-                        if (statusCode == 200 && _response.RequestMessage!.IsExtendedConnectRequest)
-                        {
-                            ConnectProtocolEstablished = true;
-                        }
-
                         _responseProtocolState = ResponseProtocolState.ExpectingHeaders;
 
                         // If we are waiting for a 100-continue response, signal the waiter now.
@@ -1182,42 +1171,6 @@ namespace System.Net.Http
                 }
 
                 return bytesRead;
-            }
-
-            public void CopyTo(HttpResponseMessage responseMessage, Stream destination, int bufferSize)
-            {
-                byte[] buffer = ArrayPool<byte>.Shared.Rent(bufferSize);
-                try
-                {
-                    // Generally the same logic as in ReadData, but wrapped in a loop where every read segment is written to the destination.
-                    while (true)
-                    {
-                        (bool wait, int bytesRead) = TryReadFromBuffer(buffer, partOfSyncRead: true);
-                        if (wait)
-                        {
-                            Debug.Assert(bytesRead == 0);
-                            WaitForData();
-                            (wait, bytesRead) = TryReadFromBuffer(buffer, partOfSyncRead: true);
-                            Debug.Assert(!wait);
-                        }
-
-                        if (bytesRead != 0)
-                        {
-                            _windowManager.AdjustWindow(bytesRead, this);
-                            destination.Write(new ReadOnlySpan<byte>(buffer, 0, bytesRead));
-                        }
-                        else
-                        {
-                            // We've hit EOF.  Pull in from the Http2Stream any trailers that were temporarily stored there.
-                            MoveTrailersToResponseMessage(responseMessage);
-                            return;
-                        }
-                    }
-                }
-                finally
-                {
-                    ArrayPool<byte>.Shared.Return(buffer);
-                }
             }
 
             public async Task CopyToAsync(HttpResponseMessage responseMessage, Stream destination, int bufferSize, CancellationToken cancellationToken)
