@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.IO;
-using System.Net.Http.Metrics;
 using System.Net.Security;
 using System.Runtime.Versioning;
 using System.Security.Principal;
@@ -58,7 +57,7 @@ namespace System.Net.Http
             bool allowHttp3 = GlobalHttpSettings.SocketsHttpHandler.AllowHttp3;
             _maxHttpVersion =
                 allowHttp3 && allowHttp2 ? HttpVersion.Version30 :
-                allowHttp2 ? HttpVersion.Version20 :
+                allowHttp2 ? HttpVersionEx.Version20 :
                 HttpVersion.Version11;
         }
 

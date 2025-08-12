@@ -196,7 +196,7 @@ namespace System.Net.Http
                         if (sslStream.SslProtocol < SslProtocols.Tls12)
                         {
                             stream.Dispose();
-                            connectionException = new HttpRequestException(SR.Format(SR.net_ssl_http2_requires_tls12, sslStream.SslProtocol));
+                            connectionException = new HttpRequestExceptionEx(SR.Format(SR.net_ssl_http2_requires_tls12, sslStream.SslProtocol));
                         }
                         else
                         {
@@ -244,7 +244,7 @@ namespace System.Net.Http
 
         private async ValueTask<Http2Connection> ConstructHttp2ConnectionAsync(Stream stream, HttpRequestMessage request, Activity? activity, IPEndPoint? remoteEndPoint, CancellationToken cancellationToken)
         {
-            stream = await ApplyPlaintextFilterAsync(async: true, stream, HttpVersion.Version20, request, cancellationToken).ConfigureAwait(false);
+            stream = await ApplyPlaintextFilterAsync(async: true, stream, HttpVersionEx.Version20, request, cancellationToken).ConfigureAwait(false);
 
             Http2Connection http2Connection = new Http2Connection(this, stream, activity, remoteEndPoint);
             try
@@ -260,7 +260,7 @@ namespace System.Net.Http
                     throw;
                 }
 
-                throw new HttpRequestException(SR.net_http_client_execution_error, e);
+                throw new HttpRequestExceptionEx(SR.net_http_client_execution_error, e);
             }
 
             return http2Connection;
@@ -297,20 +297,11 @@ namespace System.Net.Http
                 Debug.Assert(_associatedHttp2ConnectionCount > 0);
 
                 // Server does not support HTTP2. Disable further HTTP2 attempts.
-                _http2Enabled = false;
                 _associatedHttp2ConnectionCount--;
                 _pendingHttp2Connection = false;
 
-                if (_associatedHttp11ConnectionCount < _maxHttp11Connections)
-                {
-                    _associatedHttp11ConnectionCount++;
-                    _pendingHttp11ConnectionCount++;
-                }
-                else
-                {
-                    // We are already at the limit for HTTP/1.1 connections, so do not proceed with this connection.
-                    canUse = false;
-                }
+                // We are already at the limit for HTTP/1.1 connections, so do not proceed with this connection.
+                canUse = false;
 
                 _http2RequestQueue.TryDequeueWaiter(this, out waiter);
             }
@@ -338,25 +329,6 @@ namespace System.Net.Http
                 stream.Dispose();
                 return;
             }
-
-            HttpConnection http11Connection;
-            try
-            {
-                // Note, the same CancellationToken from the original HTTP2 connection establishment still applies here.
-                http11Connection = await ConstructHttp11ConnectionAsync(true, stream, transportContext, request, activity, remoteEndPoint, cancellationToken).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException oce) when (oce.CancellationToken == cancellationToken)
-            {
-                HandleHttp11ConnectionFailure(requestWaiter: null, CreateConnectTimeoutException(oce));
-                return;
-            }
-            catch (Exception e)
-            {
-                HandleHttp11ConnectionFailure(requestWaiter: null, e);
-                return;
-            }
-
-            AddNewHttp11Connection(http11Connection, initialRequestWaiter: null);
         }
 
         private void ReturnHttp2Connection(Http2Connection connection, bool isNewConnection, HttpConnectionWaiter<Http2Connection?>? initialRequestWaiter = null)
@@ -472,8 +444,8 @@ namespace System.Net.Http
                 if (NetEventSource.Log.IsEnabled()) connection.Trace("New HTTP2 connection is unusable due to no available streams.");
                 connection.Dispose();
 
-                HttpRequestException hre = new HttpRequestException(SR.net_http_http2_connection_not_established);
-                ExceptionDispatchInfo.SetCurrentStackTrace(hre);
+                HttpRequestException hre = new HttpRequestExceptionEx(SR.net_http_http2_connection_not_established);
+                ExceptionDispatchInfoEx.SetCurrentStackTrace(hre);
                 HandleHttp2ConnectionFailure(initialRequestWaiter, hre);
             }
             else

@@ -1,6 +1,7 @@
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
 
+using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -125,16 +126,6 @@ namespace System.Net.Http
                             }
                         }, thisRef, heartBeatInterval, heartBeatInterval);
                     }
-                }
-            }
-
-            // Figure out proxy stuff.
-            if (settings._useProxy)
-            {
-                _proxy = settings._proxy ?? HttpClient.DefaultProxy;
-                if (_proxy != null)
-                {
-                    _proxyCredentials = _proxy.Credentials ?? settings._defaultProxyCredentials;
                 }
             }
         }
@@ -375,76 +366,7 @@ namespace System.Net.Http
 
         public ValueTask<HttpResponseMessage> SendAsync(HttpRequestMessage request, bool async, bool doRequestAuth, CancellationToken cancellationToken)
         {
-            if (_proxy == null)
-            {
-                return SendAsyncCore(request, null, async, doRequestAuth, isProxyConnect: false, cancellationToken);
-            }
-
-            // Do proxy lookup.
-            Uri? proxyUri = null;
-            try
-            {
-                Debug.Assert(request.RequestUri != null);
-                if (!_proxy.IsBypassed(request.RequestUri))
-                {
-                    if (_proxy is IMultiWebProxy multiWebProxy)
-                    {
-                        MultiProxy multiProxy = multiWebProxy.GetMultiProxy(request.RequestUri);
-
-                        if (multiProxy.ReadNext(out proxyUri, out bool isFinalProxy) && !isFinalProxy)
-                        {
-                            return SendAsyncMultiProxy(request, async, doRequestAuth, multiProxy, proxyUri, cancellationToken);
-                        }
-                    }
-                    else
-                    {
-                        proxyUri = _proxy.GetProxy(request.RequestUri);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                // Eat any exception from the IWebProxy and just treat it as no proxy.
-                // This matches the behavior of other handlers.
-                if (NetEventSource.Log.IsEnabled()) NetEventSource.Error(this, $"Exception from {_proxy.GetType().Name}.GetProxy({request.RequestUri}): {ex}");
-            }
-
-            if (proxyUri != null && !HttpUtilities.IsSupportedProxyScheme(proxyUri.Scheme))
-            {
-                throw new NotSupportedException(SR.net_http_invalid_proxy_scheme);
-            }
-
-            return SendAsyncCore(request, proxyUri, async, doRequestAuth, isProxyConnect: false, cancellationToken);
-        }
-
-        /// <summary>
-        /// Iterates a request over a set of proxies until one works, or all proxies have failed.
-        /// </summary>
-        /// <param name="request">The request message.</param>
-        /// <param name="async">Whether to execute the request synchronously or asynchronously.</param>
-        /// <param name="doRequestAuth">Whether to perform request authentication.</param>
-        /// <param name="multiProxy">The set of proxies to use.</param>
-        /// <param name="firstProxy">The first proxy try.</param>
-        /// <param name="cancellationToken">The cancellation token to use for the operation.</param>
-        private async ValueTask<HttpResponseMessage> SendAsyncMultiProxy(HttpRequestMessage request, bool async, bool doRequestAuth, MultiProxy multiProxy, Uri? firstProxy, CancellationToken cancellationToken)
-        {
-            HttpRequestException rethrowException;
-
-            do
-            {
-                try
-                {
-                    return await SendAsyncCore(request, firstProxy, async, doRequestAuth, isProxyConnect: false, cancellationToken).ConfigureAwait(false);
-                }
-                catch (HttpRequestException ex) when (ex.AllowRetry != RequestRetryType.NoRetry)
-                {
-                    rethrowException = ex;
-                }
-            }
-            while (multiProxy.ReadNext(out firstProxy, out _));
-
-            ExceptionDispatchInfo.Throw(rethrowException);
-            return null; // should never be reached: VS doesn't realize Throw() never returns.
+            return SendAsyncCore(request, null, async, doRequestAuth, isProxyConnect: false, cancellationToken);
         }
 
         /// <summary>Disposes of the pools, disposing of each individual pool.</summary>

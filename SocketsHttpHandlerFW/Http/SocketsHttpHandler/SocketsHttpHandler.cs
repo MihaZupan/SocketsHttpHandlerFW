@@ -434,9 +434,9 @@ namespace System.Net.Http
 
         private static Exception? ValidateAndNormalizeRequest(HttpRequestMessage request)
         {
-            if (request.Version != HttpVersion.Version10 && request.Version != HttpVersion.Version11 && request.Version != HttpVersion.Version20 && request.Version != HttpVersion.Version30)
+            if (request.Version != HttpVersion.Version10 && request.Version != HttpVersion.Version11 && request.Version != HttpVersionEx.Version20 && request.Version != HttpVersion.Version30)
             {
-                return ExceptionDispatchInfo.SetCurrentStackTrace(new NotSupportedException(SR.net_http_unsupported_version));
+                return ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_unsupported_version));
             }
 
             // Add headers to define content transfer, if not present
@@ -444,8 +444,8 @@ namespace System.Net.Http
             {
                 if (request.Content == null)
                 {
-                    return ExceptionDispatchInfo.SetCurrentStackTrace(new HttpRequestException(SR.net_http_client_execution_error,
-                        ExceptionDispatchInfo.SetCurrentStackTrace(new InvalidOperationException(SR.net_http_chunked_not_allowed_with_empty_content))));
+                    return ExceptionDispatchInfoEx.SetCurrentStackTrace(new HttpRequestExceptionEx(SR.net_http_client_execution_error,
+                        ExceptionDispatchInfoEx.SetCurrentStackTrace(new InvalidOperationException(SR.net_http_chunked_not_allowed_with_empty_content))));
                 }
 
                 // Since the user explicitly set TransferEncodingChunked to true, we need to remove
@@ -458,12 +458,12 @@ namespace System.Net.Http
                 request.Headers.TransferEncodingChunked = true;
             }
 
-            if (request.Version.Minor == 0 && request.Version.Major == 1 && request.HasHeaders)
+            if (request.Version.Minor == 0 && request.Version.Major == 1)
             {
                 // HTTP 1.0 does not support chunking
                 if (request.Headers.TransferEncodingChunked == true)
                 {
-                    return ExceptionDispatchInfo.SetCurrentStackTrace(new NotSupportedException(SR.net_http_unsupported_chunking));
+                    return ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_unsupported_chunking));
                 }
 
                 // HTTP 1.0 does not support Expect: 100-continue; just disable it.
@@ -476,12 +476,12 @@ namespace System.Net.Http
             Uri? requestUri = request.RequestUri;
             if (requestUri is null || !requestUri.IsAbsoluteUri)
             {
-                return ExceptionDispatchInfo.SetCurrentStackTrace(new InvalidOperationException(SR.net_http_client_invalid_requesturi));
+                return ExceptionDispatchInfoEx.SetCurrentStackTrace(new InvalidOperationException(SR.net_http_client_invalid_requesturi));
             }
 
             if (!HttpUtilities.IsSupportedScheme(requestUri.Scheme))
             {
-                return ExceptionDispatchInfo.SetCurrentStackTrace(new NotSupportedException(SR.Format(SR.net_http_unsupported_requesturi_scheme, requestUri.Scheme)));
+                return ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.Format(SR.net_http_unsupported_requesturi_scheme, requestUri.Scheme)));
             }
 
             return null;

@@ -80,7 +80,8 @@ namespace System.Net.Http
         // Temporary workaround for request burst handling on connection start.
         private const int InitialMaxConcurrentStreams = 100;
 
-        private static ReadOnlySpan<byte> Http2ConnectionPreface => "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"u8;
+        private static readonly byte[] s_http2ConnectionPreface = Encoding.ASCII.GetBytes("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+        private static ReadOnlySpan<byte> Http2ConnectionPreface => s_http2ConnectionPreface;
 
 #if DEBUG
         // In debug builds, start with a very small buffer to induce buffer growing logic.
@@ -1198,7 +1199,7 @@ namespace System.Net.Http
                 // As such, it should not matter that we were not able to actually send the frame.
                 // But just in case, throw ObjectDisposedException. Asynchronous callers will ignore the failure.
                 Debug.Assert(_shutdown && _streamsInUse == 0);
-                return Task.FromException(ExceptionDispatchInfo.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2Connection))));
+                return Task.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2Connection))));
             }
 
             return writeEntry.Task;
@@ -1389,7 +1390,7 @@ namespace System.Net.Http
 
         private void WriteLiteralHeaderValues(ReadOnlySpan<string> values, byte[]? separator, Encoding? valueEncoding, ref ArrayBuffer headerBuffer)
         {
-            if (NetEventSource.Log.IsEnabled()) Trace($"{nameof(values)}={string.Join(Encoding.ASCII.GetString(separator ?? []), values.ToArray())}");
+            if (NetEventSource.Log.IsEnabled()) Trace($"{nameof(values)}={string.Join(Encoding.ASCII.GetString(separator ?? Array.Empty<byte>()), values.ToArray())}");
 
             int bytesWritten;
             while (!HPackEncoder.EncodeStringLiterals(values, separator, valueEncoding, headerBuffer.AvailableSpan, out bytesWritten))
@@ -1465,14 +1466,6 @@ namespace System.Net.Http
                                     break;
                                 }
                             }
-                            continue;
-                        }
-
-                        // Extended connect requests will use the response content stream for bidirectional communication.
-                        // We will ignore any content set for such requests in Http2Stream.SendRequestBodyAsync, as it has no defined semantics.
-                        // Drop the Content-Length header as well in the unlikely case it was set.
-                        if (knownHeader == KnownHeaders.ContentLength && request.IsExtendedConnectRequest)
-                        {
                             continue;
                         }
 
@@ -1581,7 +1574,7 @@ namespace System.Net.Http
             uint maxHeaderListSize = _maxHeaderListSize;
             if ((uint)headerListSize > maxHeaderListSize)
             {
-                throw new HttpRequestException(SR.Format(SR.net_http_request_headers_exceeded_length, maxHeaderListSize));
+                throw new HttpRequestExceptionEx(SR.Format(SR.net_http_request_headers_exceeded_length, maxHeaderListSize));
             }
         }
 
@@ -1657,7 +1650,7 @@ namespace System.Net.Http
                 // Start the write.  This serializes access to write to the connection, and ensures that HEADERS
                 // and CONTINUATION frames stay together, as they must do. We use the lock as well to ensure new
                 // streams are created and started in order.
-                await PerformWriteAsync(totalSize, (thisRef: this, http2Stream, headerBytes, endStream: (request.Content == null && !request.IsExtendedConnectRequest), mustFlush), static (s, writeBuffer) =>
+                await PerformWriteAsync(totalSize, (thisRef: this, http2Stream, headerBytes, endStream: request.Content == null, mustFlush), static (s, writeBuffer) =>
                 {
                     s.thisRef.AddStream(s.http2Stream);
 
@@ -2065,11 +2058,11 @@ namespace System.Net.Http
             }
             catch (HttpIOException e)
             {
-                throw new HttpRequestException(e.HttpRequestError, e.Message, e);
+                throw new HttpRequestExceptionEx(e.HttpRequestError, e.Message, e);
             }
             catch (Exception e) when (e is IOException || e is ObjectDisposedException || e is InvalidOperationException)
             {
-                throw new HttpRequestException(HttpRequestError.Unknown, SR.net_http_client_execution_error, e);
+                throw new HttpRequestExceptionEx(HttpRequestError.Unknown, SR.net_http_client_execution_error, e);
             }
         }
 
@@ -2170,10 +2163,10 @@ namespace System.Net.Http
                 message);                     // message
 
         private static void ThrowRetry(string message, Exception? innerException = null) =>
-            throw new HttpRequestException((innerException as HttpIOException)?.HttpRequestError ?? HttpRequestError.Unknown, message, innerException, RequestRetryType.RetryOnConnectionFailure);
+            throw new HttpRequestExceptionEx((innerException as HttpIOException)?.HttpRequestError ?? HttpRequestError.Unknown, message, innerException, RequestRetryType.RetryOnConnectionFailure);
 
         private static Exception GetRequestAbortedException(Exception? innerException = null) =>
-            innerException as HttpIOException ?? ExceptionDispatchInfo.SetCurrentStackTrace(new IOException(SR.net_http_request_aborted, innerException));
+            innerException as HttpIOException ?? ExceptionDispatchInfoEx.SetCurrentStackTrace(new IOException(SR.net_http_request_aborted, innerException));
 
         private static void ThrowRequestAborted(Exception? innerException = null) =>
             throw GetRequestAbortedException(innerException);

@@ -32,46 +32,19 @@ namespace System.Net.Http
             }
         }
 
-        private static SslClientAuthenticationOptions SetUpRemoteCertificateValidationCallback(SslClientAuthenticationOptions sslOptions, HttpRequestMessage request)
+        public static async ValueTask<SslStream> EstablishSslConnectionAsync(string host, HttpRequestMessage request, bool async, Stream stream, CancellationToken cancellationToken)
         {
-            // If there's a cert validation callback, and if it came from HttpClientHandler,
-            // wrap the original delegate in order to change the sender to be the request message (expected by HttpClientHandler's delegate).
-            RemoteCertificateValidationCallback? callback = sslOptions.RemoteCertificateValidationCallback;
-            if (callback != null && callback.Target is CertificateCallbackMapper mapper)
-            {
-                sslOptions = sslOptions.ShallowClone(); // Clone as we're about to mutate it and don't want to affect the cached copy
-                Func<HttpRequestMessage, X509Certificate2?, X509Chain?, SslPolicyErrors, bool> localFromHttpClientHandler = mapper.FromHttpClientHandler;
-                HttpRequestMessage localRequest = request;
-                sslOptions.RemoteCertificateValidationCallback = (object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors sslPolicyErrors) =>
-                {
-                    Debug.Assert(localRequest != null);
-                    bool result = localFromHttpClientHandler(localRequest, certificate as X509Certificate2, chain, sslPolicyErrors);
-                    localRequest = null!; // ensure the SslOptions and this callback don't keep the first HttpRequestMessage alive indefinitely
-                    return result;
-                };
-            }
-
-            return sslOptions;
-        }
-
-        public static async ValueTask<SslStream> EstablishSslConnectionAsync(SslClientAuthenticationOptions sslOptions, HttpRequestMessage request, bool async, Stream stream, CancellationToken cancellationToken)
-        {
-            sslOptions = SetUpRemoteCertificateValidationCallback(sslOptions, request);
-
             SslStream sslStream = new SslStream(stream);
 
             try
             {
                 if (async)
                 {
-                    await sslStream.AuthenticateAsClientAsync(sslOptions, cancellationToken).ConfigureAwait(false);
+                    await sslStream.AuthenticateAsClientAsync(host).ConfigureAwait(false);
                 }
                 else
                 {
-                    using (cancellationToken.UnsafeRegister(static s => ((Stream)s!).Dispose(), stream))
-                    {
-                        sslStream.AuthenticateAsClient(sslOptions);
-                    }
+                    throw new NotImplementedException();
                 }
             }
             catch (Exception e)
@@ -88,13 +61,7 @@ namespace System.Net.Http
                     throw CancellationHelper.CreateOperationCanceledException(e, cancellationToken);
                 }
 
-                HttpRequestException ex = new HttpRequestException(HttpRequestError.SecureConnectionError, SR.net_http_ssl_connection_failed, e);
-                if (request.IsExtendedConnectRequest)
-                {
-                    // Extended connect request is negotiating strictly for ALPN = "h2" because HttpClient is unaware of a possible downgrade.
-                    // At this point, SSL connection for HTTP / 2 failed, and the exception should indicate the reason for the external client / user.
-                    ex.Data["HTTP2_ENABLED"] = false;
-                }
+                HttpRequestException ex = new HttpRequestExceptionEx(HttpRequestError.SecureConnectionError, SR.net_http_ssl_connection_failed, e);
                 throw ex;
             }
 
@@ -112,7 +79,7 @@ namespace System.Net.Http
         {
             return CancellationHelper.ShouldWrapInOperationCanceledException(exception, cancellationToken) ?
                 CancellationHelper.CreateOperationCanceledException(exception, cancellationToken) :
-                new HttpRequestException(DeduceError(exception), $"{exception.Message} ({host}:{port})", exception, RequestRetryType.RetryOnNextProxy);
+                new HttpRequestExceptionEx(DeduceError(exception), $"{exception.Message} ({host}:{port})", exception, RequestRetryType.RetryOnNextProxy);
 
             static HttpRequestError DeduceError(Exception exception)
             {

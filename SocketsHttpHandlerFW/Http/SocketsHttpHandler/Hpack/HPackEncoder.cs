@@ -400,7 +400,7 @@ namespace System.Net.Http.HPack
 
             if (status == OperationStatus.InvalidData)
             {
-                throw new HttpRequestException(SR.net_http_request_invalid_char_encoding);
+                throw new HttpRequestExceptionEx(SR.net_http_request_invalid_char_encoding);
             }
 
             Debug.Assert(status == OperationStatus.Done);

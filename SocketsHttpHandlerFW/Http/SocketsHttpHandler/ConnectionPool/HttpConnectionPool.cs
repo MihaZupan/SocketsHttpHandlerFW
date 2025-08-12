@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Linq;
 using System.Net.Http.Headers;
 using System.Net.Http.HPack;
 using System.Net.Security;
@@ -34,9 +35,6 @@ namespace System.Net.Http
         /// <summary>The origin authority used to construct the <see cref="HttpConnectionPool"/>.</summary>
         private readonly HttpAuthority _originAuthority;
 
-        /// <summary>The User-Agent header to use when creating a CONNECT tunnel.</summary>
-        private string? _connectTunnelUserAgent;
-
         // These settings are advertised by the server via SETTINGS_MAX_HEADER_LIST_SIZE and SETTINGS_MAX_FIELD_SECTION_SIZE.
         // If we had previous connections to the same host in this pool, memorize the last value seen.
         // This value is used as an initial value for new connections before they have a chance to observe the SETTINGS frame.
@@ -44,8 +42,6 @@ namespace System.Net.Http
         // 0 means there were no previous connections, or they hadn't advertised this limit.
         // There is no need to lock when updating these values - we're only interested in saving _a_ value, not necessarily the min/max/last.
         internal uint _lastSeenHttp2MaxHeaderListSize;
-
-        private readonly PreAuthCredentialCache? _preAuthCredentials;
 
         /// <summary>Whether the pool has been used since the last time a cleanup occurred.</summary>
         private bool _usedSinceLastCleanup = true;
@@ -105,12 +101,6 @@ namespace System.Net.Http
             if (hostHeader is not null)
             {
                 _http2EncodedAuthorityHostHeader = HPackEncoder.EncodeLiteralHeaderFieldWithoutIndexingToAllocatedArray(H2StaticTable.Authority, hostHeader);
-            }
-
-            // Set up for PreAuthenticate.  Access to this cache is guarded by a lock on the cache itself.
-            if (_poolManager.Settings._preAuthenticate)
-            {
-                _preAuthCredentials = new PreAuthCredentialCache();
             }
 
             _http2RequestQueue = new RequestQueue<Http2Connection?>();
@@ -231,23 +221,7 @@ namespace System.Net.Http
 
                     // Eat exception and try again.
                 }
-                catch (HttpRequestException e) when (e.AllowRetry == RequestRetryType.RetryOnLowerHttpVersion)
-                {
-                    // Throw if fallback is not allowed by the version policy.
-                    if (request.VersionPolicy != HttpVersionPolicy.RequestVersionOrLower)
-                    {
-                        throw new HttpRequestException(HttpRequestError.VersionNegotiationError, SR.Format(SR.net_http_requested_version_server_refused, request.Version, request.VersionPolicy), e);
-                    }
-
-                    if (NetEventSource.Log.IsEnabled())
-                    {
-                        Trace($"Retrying request because server requested version fallback: {e}");
-                    }
-
-                    // Eat exception and try again on a lower protocol version.
-                    request.Version = HttpVersion.Version11;
-                }
-                catch (HttpRequestException e) when (e.AllowRetry == RequestRetryType.RetryOnStreamLimitReached)
+                catch (HttpRequestExceptionEx e) when (e.AllowRetry == RequestRetryType.RetryOnStreamLimitReached)
                 {
                     if (NetEventSource.Log.IsEnabled())
                     {
@@ -346,7 +320,7 @@ namespace System.Net.Http
                         Trace($"{nameof(SocketsHttpHandler.ConnectCallback)} completing asynchronously for a synchronous request.");
                     }
 
-                    stream = await streamTask.ConfigureAwait(false) ?? throw new HttpRequestException(SR.net_http_null_from_connect_callback);
+                    stream = await streamTask.ConfigureAwait(false) ?? throw new HttpRequestExceptionEx(SR.net_http_null_from_connect_callback);
                 }
                 else
                 {
@@ -413,13 +387,13 @@ namespace System.Net.Http
             catch (Exception e)
             {
                 stream.Dispose();
-                throw new HttpRequestException(SR.net_http_exception_during_plaintext_filter, e);
+                throw new HttpRequestExceptionEx(SR.net_http_exception_during_plaintext_filter, e);
             }
 
             if (newStream == null)
             {
                 stream.Dispose();
-                throw new HttpRequestException(SR.net_http_null_from_plaintext_filter);
+                throw new HttpRequestExceptionEx(SR.net_http_null_from_plaintext_filter);
             }
 
             return newStream;
@@ -457,7 +431,7 @@ namespace System.Net.Http
             // Do the same for ConnectTimeout-based timeouts.
             TimeoutException te = new TimeoutException(SR.net_http_connect_timedout, oce.InnerException);
             Exception newException = CancellationHelper.CreateOperationCanceledException(te, oce.CancellationToken);
-            ExceptionDispatchInfo.SetCurrentStackTrace(newException);
+            ExceptionDispatchInfoEx.SetCurrentStackTrace(newException);
             return newException;
         }
 
@@ -466,11 +440,7 @@ namespace System.Net.Http
         {
             Debug.Assert(desiredVersion == 2 || desiredVersion == 3);
 
-            HttpRequestException ex = new(HttpRequestError.VersionNegotiationError, SR.Format(SR.net_http_requested_version_cannot_establish, request.Version, request.VersionPolicy, desiredVersion), inner);
-            if (request.IsExtendedConnectRequest && desiredVersion == 2)
-            {
-                ex.Data["HTTP2_ENABLED"] = false;
-            }
+            HttpRequestExceptionEx ex = new(HttpRequestError.VersionNegotiationError, SR.Format(SR.net_http_requested_version_cannot_establish, request.Version, request.VersionPolicy, desiredVersion), inner);
 
             throw ex;
         }
@@ -505,7 +475,7 @@ namespace System.Net.Http
         /// </summary>
         public void Dispose()
         {
-            List<HttpConnectionBase>? toDispose = null;
+            List<Http2Connection>? toDispose = null;
 
             lock (SyncObj)
             {
@@ -520,7 +490,7 @@ namespace System.Net.Http
 
                 if (_availableHttp2Connections is not null)
                 {
-                    toDispose = [.. _availableHttp2Connections];
+                    toDispose = _availableHttp2Connections.ToList();
                     _associatedHttp2ConnectionCount -= _availableHttp2Connections.Count;
                     _availableHttp2Connections.Clear();
                 }

@@ -6,5 +6,10 @@
         {
             return cancellationToken.Register(callback, state, useSynchronizationContext: false);
         }
+
+        public static CancellationTokenRegistration UnsafeRegister(this CancellationToken cancellationToken, Action<object?, CancellationToken> callback, object? state)
+        {
+            return cancellationToken.Register(s => callback(s, CancellationToken.None), state, useSynchronizationContext: false);
+        }
     }
 }

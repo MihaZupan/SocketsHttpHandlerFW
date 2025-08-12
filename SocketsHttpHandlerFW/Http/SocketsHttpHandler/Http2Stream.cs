@@ -28,7 +28,8 @@ namespace System.Net.Http
                 1024;
 #endif
 
-            private static ReadOnlySpan<byte> StatusHeaderName => ":status"u8;
+            private static readonly byte[] s_statusHeaderName = Encoding.ASCII.GetBytes(":status");
+            private static ReadOnlySpan<byte> StatusHeaderName => s_statusHeaderName;
 
             private readonly Http2Connection _connection;
             private readonly HttpRequestMessage _request;
@@ -136,7 +137,7 @@ namespace System.Net.Http
 
                 _response = new HttpResponseMessage()
                 {
-                    Version = HttpVersion.Version20,
+                    Version = HttpVersionEx.Version20,
                     RequestMessage = _request,
                     Content = new HttpConnectionResponseContent()
                 };
@@ -229,7 +230,7 @@ namespace System.Net.Http
                         if (writeStream.BytesWritten < writeStream.ContentLength)
                         {
                             // The number of bytes we actually sent doesn't match the advertised Content-Length
-                            throw new HttpRequestException(SR.Format(SR.net_http_request_content_length_mismatch, writeStream.BytesWritten, writeStream.ContentLength));
+                            throw new HttpRequestExceptionEx(SR.Format(SR.net_http_request_content_length_mismatch, writeStream.BytesWritten, writeStream.ContentLength));
                         }
 
                         if (HttpTelemetry.Log.IsEnabled()) HttpTelemetry.Log.RequestContentStop(writeStream.BytesWritten);
@@ -502,7 +503,7 @@ namespace System.Net.Http
             private static readonly (HeaderDescriptor descriptor, byte[] value)[] s_hpackStaticHeaderTable = new (HeaderDescriptor, byte[])[LastHPackNormalHeaderId - FirstHPackNormalHeaderId + 1]
             {
                 (KnownHeaders.AcceptCharset.Descriptor, Array.Empty<byte>()),
-                (KnownHeaders.AcceptEncoding.Descriptor, "gzip, deflate"u8.ToArray()),
+                (KnownHeaders.AcceptEncoding.Descriptor, Encoding.ASCII.GetBytes("gzip, deflate")),
                 (KnownHeaders.AcceptLanguage.Descriptor, Array.Empty<byte>()),
                 (KnownHeaders.AcceptRanges.Descriptor, Array.Empty<byte>()),
                 (KnownHeaders.Accept.Descriptor, Array.Empty<byte>()),
@@ -557,7 +558,7 @@ namespace System.Net.Http
                 if (index <= LastHPackRequestPseudoHeaderId)
                 {
                     if (NetEventSource.Log.IsEnabled()) Trace($"Invalid request pseudo-header ID {index}.");
-                    throw new HttpRequestException(HttpRequestError.InvalidResponse, SR.net_http_invalid_response);
+                    throw new HttpRequestExceptionEx(HttpRequestError.InvalidResponse, SR.net_http_invalid_response);
                 }
                 else if (index <= LastHPackStatusPseudoHeaderId)
                 {
@@ -580,7 +581,7 @@ namespace System.Net.Http
                 if (index <= LastHPackRequestPseudoHeaderId)
                 {
                     if (NetEventSource.Log.IsEnabled()) Trace($"Invalid request pseudo-header ID {index}.");
-                    throw new HttpRequestException(HttpRequestError.InvalidResponse, SR.net_http_invalid_response);
+                    throw new HttpRequestExceptionEx(HttpRequestError.InvalidResponse, SR.net_http_invalid_response);
                 }
                 else if (index <= LastHPackStatusPseudoHeaderId)
                 {
@@ -606,7 +607,7 @@ namespace System.Net.Http
                 _headerBudgetRemaining -= amount;
                 if (_headerBudgetRemaining < 0)
                 {
-                    throw new HttpRequestException(HttpRequestError.ConfigurationLimitExceeded, SR.Format(SR.net_http_response_headers_exceeded_length, _connection._pool.Settings.MaxResponseHeadersByteLength));
+                    throw new HttpRequestExceptionEx(HttpRequestError.ConfigurationLimitExceeded, SR.Format(SR.net_http_response_headers_exceeded_length, _connection._pool.Settings.MaxResponseHeadersByteLength));
                 }
             }
 
@@ -628,14 +629,14 @@ namespace System.Net.Http
                     if (_responseProtocolState == ResponseProtocolState.ExpectingHeaders)
                     {
                         if (NetEventSource.Log.IsEnabled()) Trace("Received extra status header.");
-                        throw new HttpRequestException(HttpRequestError.InvalidResponse, SR.net_http_invalid_response_multiple_status_codes);
+                        throw new HttpRequestExceptionEx(HttpRequestError.InvalidResponse, SR.net_http_invalid_response_multiple_status_codes);
                     }
 
                     if (_responseProtocolState != ResponseProtocolState.ExpectingStatus)
                     {
                         // Pseudo-headers are allowed only in header block
                         if (NetEventSource.Log.IsEnabled()) Trace($"Status pseudo-header received in {_responseProtocolState} state.");
-                        throw new HttpRequestException(HttpRequestError.InvalidResponse, SR.net_http_invalid_response_pseudo_header_in_trailer);
+                        throw new HttpRequestExceptionEx(HttpRequestError.InvalidResponse, SR.net_http_invalid_response_pseudo_header_in_trailer);
                     }
 
                     Debug.Assert(_response != null);
@@ -698,7 +699,7 @@ namespace System.Net.Http
                     if (_responseProtocolState != ResponseProtocolState.ExpectingHeaders && _responseProtocolState != ResponseProtocolState.ExpectingTrailingHeaders)
                     {
                         if (NetEventSource.Log.IsEnabled()) Trace("Received header before status.");
-                        throw new HttpRequestException(HttpRequestError.InvalidResponse, SR.net_http_invalid_response);
+                        throw new HttpRequestExceptionEx(HttpRequestError.InvalidResponse, SR.net_http_invalid_response);
                     }
 
                     Encoding? valueEncoding = _connection._pool.Settings._responseHeaderEncodingSelector?.Invoke(descriptor.Name, _request);
@@ -742,7 +743,7 @@ namespace System.Net.Http
                     else
                     {
                         if (NetEventSource.Log.IsEnabled()) Trace($"Invalid response pseudo-header '{Encoding.ASCII.GetString(name)}'.");
-                        throw new HttpRequestException(HttpRequestError.InvalidResponse, SR.net_http_invalid_response);
+                        throw new HttpRequestExceptionEx(HttpRequestError.InvalidResponse, SR.net_http_invalid_response);
                     }
                 }
                 else
@@ -751,7 +752,7 @@ namespace System.Net.Http
                     if (!HeaderDescriptor.TryGet(name, out HeaderDescriptor descriptor))
                     {
                         // Invalid header name
-                        throw new HttpRequestException(HttpRequestError.InvalidResponse, SR.Format(SR.net_http_invalid_response_header_name, Encoding.ASCII.GetString(name)));
+                        throw new HttpRequestExceptionEx(HttpRequestError.InvalidResponse, SR.Format(SR.net_http_invalid_response_header_name, Encoding.ASCII.GetString(name)));
                     }
 
                     OnHeader(descriptor, value);
@@ -1466,7 +1467,7 @@ namespace System.Net.Http
                     if (signalWaiter)
                     {
                         // Wake up the wait.  It will then immediately check whether cancellation was requested and throw if it was.
-                        thisRef._waitSource.SetException(ExceptionDispatchInfo.SetCurrentStackTrace(
+                        thisRef._waitSource.SetException(ExceptionDispatchInfoEx.SetCurrentStackTrace(
                             CancellationHelper.CreateOperationCanceledException(null, cancellationToken)));
                     }
                 }, this);
@@ -1503,7 +1504,7 @@ namespace System.Net.Http
 
                 public override void Write(ReadOnlySpan<byte> buffer) => throw new NotSupportedException(SR.net_http_content_readonly_stream);
 
-                public override ValueTask WriteAsync(ReadOnlyMemory<byte> destination, CancellationToken cancellationToken) => ValueTask.FromException(ExceptionDispatchInfo.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_readonly_stream)));
+                public override ValueTask WriteAsync(ReadOnlyMemory<byte> destination, CancellationToken cancellationToken) => ValueTask.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_readonly_stream)));
             }
 
             private sealed class Http2WriteStream : Http2ReadWriteStream
@@ -1522,11 +1523,11 @@ namespace System.Net.Http
 
                 public override int Read(Span<byte> buffer) => throw new NotSupportedException(SR.net_http_content_writeonly_stream);
 
-                public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) => ValueTask.FromException<int>(ExceptionDispatchInfo.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_writeonly_stream)));
+                public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken) => ValueTask.FromException<int>(ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_writeonly_stream)));
 
                 public override void CopyTo(Stream destination, int bufferSize) => throw new NotSupportedException(SR.net_http_content_writeonly_stream);
 
-                public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) => Task.FromException(ExceptionDispatchInfo.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_writeonly_stream)));
+                public override Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken) => Task.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new NotSupportedException(SR.net_http_content_writeonly_stream)));
 
                 public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken)
                 {
@@ -1534,7 +1535,7 @@ namespace System.Net.Http
 
                     if ((ulong)BytesWritten > (ulong)ContentLength) // If ContentLength == -1, this will always be false
                     {
-                        return ValueTask.FromException(ExceptionDispatchInfo.SetCurrentStackTrace(new HttpRequestException(SR.net_http_content_write_larger_than_content_length)));
+                        return ValueTask.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new HttpRequestExceptionEx(SR.net_http_content_write_larger_than_content_length)));
                     }
 
                     return base.WriteAsync(buffer, cancellationToken);
@@ -1608,7 +1609,7 @@ namespace System.Net.Http
 
                     if (http2Stream == null)
                     {
-                        return ValueTask.FromException<int>(ExceptionDispatchInfo.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2ReadStream))));
+                        return ValueTask.FromException<int>(ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2ReadStream))));
                     }
 
                     if (cancellationToken.IsCancellationRequested)
@@ -1622,7 +1623,7 @@ namespace System.Net.Http
                 public override void CopyTo(Stream destination, int bufferSize)
                 {
                     ValidateCopyToArguments(destination, bufferSize);
-                    Http2Stream http2Stream = _http2Stream ?? throw ExceptionDispatchInfo.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2ReadStream)));
+                    Http2Stream http2Stream = _http2Stream ?? throw ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2ReadStream)));
                     http2Stream.CopyTo(_responseMessage, destination, bufferSize);
                 }
 
@@ -1631,7 +1632,7 @@ namespace System.Net.Http
                     ValidateCopyToArguments(destination, bufferSize);
                     Http2Stream? http2Stream = _http2Stream;
                     return
-                        http2Stream is null ? Task.FromException<int>(ExceptionDispatchInfo.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2ReadStream)))) :
+                        http2Stream is null ? Task.FromException<int>(ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2ReadStream)))) :
                         cancellationToken.IsCancellationRequested ? Task.FromCanceled<int>(cancellationToken) :
                         http2Stream.CopyToAsync(_responseMessage, destination, bufferSize, cancellationToken);
                 }
@@ -1643,7 +1644,7 @@ namespace System.Net.Http
 
                     if (http2Stream == null)
                     {
-                        return ValueTask.FromException(ExceptionDispatchInfo.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2WriteStream))));
+                        return ValueTask.FromException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(Http2WriteStream))));
                     }
 
                     return http2Stream.SendDataAsync(buffer, cancellationToken);

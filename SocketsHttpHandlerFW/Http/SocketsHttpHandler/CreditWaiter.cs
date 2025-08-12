@@ -54,7 +54,7 @@ namespace System.Net.Http
             _registration = cancellationToken.UnsafeRegister(static (s, cancellationToken) =>
             {
                 // The callback will only fire if cancellation owns the right to complete the instance.
-                ((CreditWaiter)s!)._source.SetException(ExceptionDispatchInfo.SetCurrentStackTrace(new OperationCanceledException(cancellationToken)));
+                ((CreditWaiter)s!)._source.SetException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new OperationCanceledException(cancellationToken)));
             }, this);
         }
 
@@ -80,7 +80,7 @@ namespace System.Net.Http
         {
             if (UnregisterAndOwnCompletion())
             {
-                _source.SetException(ExceptionDispatchInfo.SetCurrentStackTrace(new ObjectDisposedException(nameof(CreditManager), SR.net_http_disposed_while_in_use)));
+                _source.SetException(ExceptionDispatchInfoEx.SetCurrentStackTrace(new ObjectDisposedException(nameof(CreditManager), SR.net_http_disposed_while_in_use)));
             }
         }
 

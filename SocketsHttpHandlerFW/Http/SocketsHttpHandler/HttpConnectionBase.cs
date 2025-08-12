@@ -52,31 +52,6 @@ namespace System.Net.Http
         protected void MarkConnectionAsEstablished(Activity? connectionSetupActivity, IPEndPoint? remoteEndPoint)
         {
             ConnectionSetupActivity = connectionSetupActivity;
-            if (GlobalHttpSettings.MetricsHandler.IsGloballyEnabled)
-            {
-                Debug.Assert(_pool.Settings._metrics is not null);
-
-                SocketsHttpHandlerMetrics metrics = _pool.Settings._metrics!;
-                if (metrics.OpenConnections.Enabled || metrics.ConnectionDuration.Enabled)
-                {
-                    // While requests may report HTTP/1.0 as the protocol, we treat all HTTP/1.X connections as HTTP/1.1.
-                    string protocol =
-                        this is HttpConnection ? "1.1" :
-                        this is Http2Connection ? "2" :
-                        "3";
-
-                    Debug.Assert(_pool.TelemetryServerAddress is not null, "TelemetryServerAddress should not be null when System.Diagnostics.Metrics.Meter.IsSupported is true.");
-                    _connectionMetrics = new ConnectionMetrics(
-                        metrics,
-                        protocol,
-                        _pool.IsSecure ? "https" : "http",
-                        _pool.TelemetryServerAddress,
-                        _pool.OriginAuthority.Port,
-                        remoteEndPoint?.Address?.ToString());
-
-                    _connectionMetrics.ConnectionEstablished();
-                }
-            }
 
             _idleSinceTickCount = _creationTickCount;
 
@@ -88,24 +63,18 @@ namespace System.Net.Http
                 string host = _pool.OriginAuthority.HostValue;
                 int port = _pool.OriginAuthority.Port;
 
-                if (this is HttpConnection) HttpTelemetry.Log.Http11ConnectionEstablished(Id, scheme, host, port, remoteEndPoint);
-                else if (this is Http2Connection) HttpTelemetry.Log.Http20ConnectionEstablished(Id, scheme, host, port, remoteEndPoint);
-                else HttpTelemetry.Log.Http30ConnectionEstablished(Id, scheme, host, port, remoteEndPoint);
+                HttpTelemetry.Log.Http20ConnectionEstablished(Id, scheme, host, port, remoteEndPoint);
             }
         }
 
         public void MarkConnectionAsClosed()
         {
-            if (GlobalHttpSettings.MetricsHandler.IsGloballyEnabled) _connectionMetrics?.ConnectionClosed(durationMs: Environment.TickCount64 - _creationTickCount);
-
             if (HttpTelemetry.Log.IsEnabled())
             {
                 // Only decrement the connection count if we counted this connection
                 if (_httpTelemetryMarkedConnectionAsOpened)
                 {
-                    if (this is HttpConnection) HttpTelemetry.Log.Http11ConnectionClosed(Id);
-                    else if (this is Http2Connection) HttpTelemetry.Log.Http20ConnectionClosed(Id);
-                    else HttpTelemetry.Log.Http30ConnectionClosed(Id);
+                    HttpTelemetry.Log.Http20ConnectionClosed(Id);
                 }
             }
         }
@@ -113,13 +82,11 @@ namespace System.Net.Http
         public void MarkConnectionAsIdle()
         {
             _idleSinceTickCount = Environment.TickCount64;
-            if (GlobalHttpSettings.MetricsHandler.IsGloballyEnabled) _connectionMetrics?.IdleStateChanged(idle: true);
         }
 
         public void MarkConnectionAsNotIdle()
         {
             _idleSinceTickCount = null;
-            if (GlobalHttpSettings.MetricsHandler.IsGloballyEnabled) _connectionMetrics?.IdleStateChanged(idle: false);
         }
 
         /// <summary>Uses <see cref="HeaderDescriptor.GetHeaderValue"/>, but first special-cases several known headers for which we can use caching.</summary>
@@ -151,8 +118,8 @@ namespace System.Net.Http
 #pragma warning disable SYSLIB0058 // Use NegotiatedCipherSuite.
                 Trace(
                     $"{this}. Id:{Id}, " +
-                    $"SslProtocol:{sslStream.SslProtocol}, NegotiatedApplicationProtocol:{sslStream.NegotiatedApplicationProtocol}, " +
-                    $"NegotiatedCipherSuite:{sslStream.NegotiatedCipherSuite}, CipherAlgorithm:{sslStream.CipherAlgorithm}, CipherStrength:{sslStream.CipherStrength}, " +
+                    //$"SslProtocol:{sslStream.SslProtocol}, NegotiatedApplicationProtocol:{sslStream.NegotiatedApplicationProtocol}, " +
+                    //$"NegotiatedCipherSuite:{sslStream.NegotiatedCipherSuite}, CipherAlgorithm:{sslStream.CipherAlgorithm}, CipherStrength:{sslStream.CipherStrength}, " +
                     $"HashAlgorithm:{sslStream.HashAlgorithm}, HashStrength:{sslStream.HashStrength}, " +
                     $"KeyExchangeAlgorithm:{sslStream.KeyExchangeAlgorithm}, KeyExchangeStrength:{sslStream.KeyExchangeStrength}, " +
                     $"LocalCertificate:{sslStream.LocalCertificate}, RemoteCertificate:{sslStream.RemoteCertificate}");
@@ -182,7 +149,7 @@ namespace System.Net.Http
                 !IsDigit(status2 = value[1]) ||
                 !IsDigit(status3 = value[2]))
             {
-                throw new HttpRequestException(HttpRequestError.InvalidResponse, SR.Format(SR.net_http_invalid_response_status_code, Encoding.ASCII.GetString(value)));
+                throw new HttpRequestExceptionEx(HttpRequestError.InvalidResponse, SR.Format(SR.net_http_invalid_response_status_code, Encoding.ASCII.GetString(value)));
             }
 
             return 100 * (status1 - '0') + 10 * (status2 - '0') + (status3 - '0');
