@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Diagnostics.Metrics;
 using System.IO;
-using System.Net.Http.Metrics;
 using System.Net.Security;
 using System.Runtime.ExceptionServices;
 using System.Runtime.Versioning;
@@ -34,94 +33,6 @@ namespace System.Net.Http
             if (_handler != null)
             {
                 throw new InvalidOperationException(SR.net_http_operation_started);
-            }
-        }
-
-        /// <summary>
-        /// Gets a value that indicates whether the handler is supported on the current platform.
-        /// </summary>
-        [UnsupportedOSPlatformGuard("browser")]
-        public static bool IsSupported => !OperatingSystem.IsBrowser() && !OperatingSystem.IsWasi();
-
-        public bool UseCookies
-        {
-            get => _settings._useCookies;
-            set
-            {
-                CheckDisposedOrStarted();
-                _settings._useCookies = value;
-            }
-        }
-
-        [AllowNull]
-        public CookieContainer CookieContainer
-        {
-            get => _settings._cookieContainer ??= new CookieContainer();
-            set
-            {
-                CheckDisposedOrStarted();
-                _settings._cookieContainer = value;
-            }
-        }
-
-        public DecompressionMethods AutomaticDecompression
-        {
-            get => _settings._automaticDecompression;
-            set
-            {
-                CheckDisposedOrStarted();
-                EnsureDecompressionHandlerFactory();
-                _settings._automaticDecompression = value;
-            }
-        }
-
-        public bool UseProxy
-        {
-            get => _settings._useProxy;
-            set
-            {
-                CheckDisposedOrStarted();
-                _settings._useProxy = value;
-            }
-        }
-
-        public IWebProxy? Proxy
-        {
-            get => _settings._proxy;
-            set
-            {
-                CheckDisposedOrStarted();
-                _settings._proxy = value;
-            }
-        }
-
-        public ICredentials? DefaultProxyCredentials
-        {
-            get => _settings._defaultProxyCredentials;
-            set
-            {
-                CheckDisposedOrStarted();
-                _settings._defaultProxyCredentials = value;
-            }
-        }
-
-        public bool PreAuthenticate
-        {
-            get => _settings._preAuthenticate;
-            set
-            {
-                CheckDisposedOrStarted();
-                _settings._preAuthenticate = value;
-            }
-        }
-
-        public ICredentials? Credentials
-        {
-            get => _settings._credentials;
-            set
-            {
-                CheckDisposedOrStarted();
-                _settings._credentials = value;
             }
         }
 
@@ -196,17 +107,6 @@ namespace System.Net.Http
 
                 CheckDisposedOrStarted();
                 _settings._maxResponseHeadersLength = value;
-            }
-        }
-
-        [AllowNull]
-        public SslClientAuthenticationOptions SslOptions
-        {
-            get => _settings._sslOptions ??= new SslClientAuthenticationOptions();
-            set
-            {
-                CheckDisposedOrStarted();
-                _settings._sslOptions = value;
             }
         }
 
@@ -379,25 +279,6 @@ namespace System.Net.Http
             }
         }
 
-        /// <summary>
-        /// Gets or sets a value that indicates whether additional HTTP/3 connections can be established to the same server.
-        /// </summary>
-        /// <remarks>
-        /// Enabling multiple connections to the same server explicitly goes against <see href="https://www.rfc-editor.org/rfc/rfc9114.html#section-3.3-4">RFC 9114 - HTTP/3</see>.
-        /// </remarks>
-        public bool EnableMultipleHttp3Connections
-        {
-            get => _settings._enableMultipleHttp3Connections;
-            set
-            {
-                CheckDisposedOrStarted();
-
-                _settings._enableMultipleHttp3Connections = value;
-            }
-        }
-
-        internal const bool SupportsAutomaticDecompression = true;
-        internal const bool SupportsProxy = true;
         internal const bool SupportsRedirectConfiguration = true;
 
         /// <summary>
@@ -476,34 +357,6 @@ namespace System.Net.Http
             }
         }
 
-        /// <summary>
-        /// Gets or sets the <see cref="IMeterFactory"/> to create a custom <see cref="Meter"/> for the <see cref="SocketsHttpHandler"/> instance.
-        /// </summary>
-        /// <remarks>
-        /// When <see cref="MeterFactory"/> is set to a non-<see langword="null"/> value, all metrics emitted by the <see cref="SocketsHttpHandler"/> instance
-        /// will be recorded using the <see cref="Meter"/> provided by the <see cref="IMeterFactory"/>.
-        /// </remarks>
-        [CLSCompliant(false)]
-        public IMeterFactory? MeterFactory
-        {
-            get => _settings._meterFactory;
-            set
-            {
-                CheckDisposedOrStarted();
-                _settings._meterFactory = value;
-            }
-        }
-
-        internal ClientCertificateOption ClientCertificateOptions
-        {
-            get => _settings._clientCertificateOptions;
-            set
-            {
-                CheckDisposedOrStarted();
-                _settings._clientCertificateOptions = value;
-            }
-        }
-
         protected override void Dispose(bool disposing)
         {
             if (disposing && !_disposed)
@@ -524,14 +377,6 @@ namespace System.Net.Http
             HttpConnectionPoolManager poolManager = new HttpConnectionPoolManager(settings);
             HttpMessageHandlerStage handler = new HttpConnectionHandler(poolManager, doRequestAuth: settings._credentials is { });
 
-            // MetricsHandler should be descendant of DiagnosticsHandler in the handler chain to make sure the 'http.request.duration'
-            // metric is recorded before stopping the request Activity. This is needed to make sure that our telemetry supports Exemplars.
-            if (GlobalHttpSettings.MetricsHandler.IsGloballyEnabled)
-            {
-                handler = new MetricsHandler(handler, settings._meterFactory, settings._proxy, out Meter meter);
-                settings._metrics = new SocketsHttpHandlerMetrics(meter);
-            }
-
             // DiagnosticsHandler is inserted before RedirectHandler so that trace propagation is done on redirects as well
             if (GlobalHttpSettings.DiagnosticsHandler.EnableActivityPropagation && settings._activityHeadersPropagator is DistributedContextPropagator propagator)
             {
@@ -546,12 +391,6 @@ namespace System.Net.Http
                 handler = new RedirectHandler(settings._maxAutomaticRedirections, handler, disableAuthOnRedirect: settings._credentials is not CredentialCache);
             }
 
-            if (settings._automaticDecompression != DecompressionMethods.None)
-            {
-                Debug.Assert(_decompressionHandlerFactory is not null);
-                handler = _decompressionHandlerFactory(settings, handler);
-            }
-
             // Ensure a single handler is used for all requests.
             if (Interlocked.CompareExchange(ref _handler, handler, null) != null)
             {
@@ -559,44 +398,6 @@ namespace System.Net.Http
             }
 
             return _handler;
-        }
-
-        // Allows for DecompressionHandler (and its compression dependencies) to be trimmed when
-        // AutomaticDecompression is not being used.
-        private void EnsureDecompressionHandlerFactory()
-        {
-            _decompressionHandlerFactory ??= (settings, handler) => new DecompressionHandler(settings._automaticDecompression, handler);
-        }
-
-        protected internal override HttpResponseMessage Send(HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            ArgumentNullException.ThrowIfNull(request);
-
-            if (request.Version.Major >= 2)
-            {
-                throw new NotSupportedException(SR.Format(SR.net_http_http2_sync_not_supported, GetType()));
-            }
-
-            // Do not allow upgrades for synchronous requests, that might lead to asynchronous code-paths.
-            if (request.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher)
-            {
-                throw new NotSupportedException(SR.Format(SR.net_http_upgrade_not_enabled_sync, nameof(Send), request.VersionPolicy));
-            }
-
-            ObjectDisposedException.ThrowIf(_disposed, this);
-
-            cancellationToken.ThrowIfCancellationRequested();
-
-            Exception? error = ValidateAndNormalizeRequest(request);
-            if (error != null)
-            {
-                throw error;
-            }
-
-            HttpMessageHandlerStage handler = _handler ?? SetupHandlerChain();
-
-            return handler.Send(request, cancellationToken);
         }
 
         protected internal override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
@@ -639,7 +440,7 @@ namespace System.Net.Http
             }
 
             // Add headers to define content transfer, if not present
-            if (request.HasHeaders && request.Headers.TransferEncodingChunked.GetValueOrDefault())
+            if (request.Headers.TransferEncodingChunked.GetValueOrDefault())
             {
                 if (request.Content == null)
                 {

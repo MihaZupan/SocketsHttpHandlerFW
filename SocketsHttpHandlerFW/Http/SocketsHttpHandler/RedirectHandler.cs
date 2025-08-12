@@ -12,16 +12,14 @@ namespace System.Net.Http
     {
         private readonly HttpMessageHandlerStage _innerHandler;
         private readonly int _maxAutomaticRedirections;
-        private readonly bool _disableAuthOnRedirect;
 
-        public RedirectHandler(int maxAutomaticRedirections, HttpMessageHandlerStage innerHandler, bool disableAuthOnRedirect)
+        public RedirectHandler(int maxAutomaticRedirections, HttpMessageHandlerStage innerHandler)
         {
             Debug.Assert(innerHandler != null);
             Debug.Assert(maxAutomaticRedirections > 0);
 
             _maxAutomaticRedirections = maxAutomaticRedirections;
             _innerHandler = innerHandler;
-            _disableAuthOnRedirect = disableAuthOnRedirect;
         }
 
         internal override async ValueTask<HttpResponseMessage> SendAsync(HttpRequestMessage request, bool async, CancellationToken cancellationToken)
@@ -76,11 +74,6 @@ namespace System.Net.Http
                     {
                         request.Headers.TransferEncodingChunked = false;
                     }
-                }
-
-                if (_disableAuthOnRedirect)
-                {
-                    request.DisableAuth();
                 }
 
                 // Issue the redirected request.

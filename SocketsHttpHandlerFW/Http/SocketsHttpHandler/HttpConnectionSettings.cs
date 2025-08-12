@@ -17,19 +17,6 @@ namespace System.Net.Http
     /// <summary>Provides a state bag of settings for configuring HTTP connections.</summary>
     internal sealed class HttpConnectionSettings
     {
-        internal DecompressionMethods _automaticDecompression = HttpHandlerDefaults.DefaultAutomaticDecompression;
-
-        internal bool _useCookies = HttpHandlerDefaults.DefaultUseCookies;
-        internal CookieContainer? _cookieContainer;
-
-        internal bool _useProxy = HttpHandlerDefaults.DefaultUseProxy;
-        internal IWebProxy? _proxy;
-        internal ICredentials? _defaultProxyCredentials;
-        internal bool _defaultCredentialsUsedForProxy;
-        internal bool _defaultCredentialsUsedForServer;
-
-        internal bool _preAuthenticate = HttpHandlerDefaults.DefaultPreAuthenticate;
-        internal ICredentials? _credentials;
         internal TokenImpersonationLevel _impersonationLevel = HttpHandlerDefaults.DefaultImpersonationLevel;   // this is here to support impersonation on HttpWebRequest
 
         internal bool _allowAutoRedirect = HttpHandlerDefaults.DefaultAutomaticRedirection;
@@ -39,8 +26,6 @@ namespace System.Net.Http
         internal int _maxResponseDrainSize = HttpHandlerDefaults.DefaultMaxResponseDrainSize;
         internal TimeSpan _maxResponseDrainTime = HttpHandlerDefaults.DefaultResponseDrainTimeout;
         internal int _maxResponseHeadersLength = HttpHandlerDefaults.DefaultMaxResponseHeadersLength;
-        internal IMeterFactory? _meterFactory;
-        internal SocketsHttpHandlerMetrics? _metrics;
 
         internal TimeSpan _pooledConnectionLifetime = HttpHandlerDefaults.DefaultPooledConnectionLifetime;
         internal TimeSpan _pooledConnectionIdleTimeout = HttpHandlerDefaults.DefaultPooledConnectionIdleTimeout;
@@ -57,11 +42,7 @@ namespace System.Net.Http
 
         internal Version _maxHttpVersion;
 
-        internal SslClientAuthenticationOptions? _sslOptions;
-
         internal bool _enableMultipleHttp2Connections;
-
-        internal bool _enableMultipleHttp3Connections;
 
         internal Func<SocketsHttpConnectionContext, CancellationToken, ValueTask<Stream>>? _connectCallback;
         internal Func<SocketsHttpPlaintextStreamFilterContext, CancellationToken, ValueTask<Stream>>? _plaintextStreamFilter;
@@ -71,8 +52,6 @@ namespace System.Net.Http
         // Http2 flow control settings:
         internal int _initialHttp2StreamWindowSize = HttpHandlerDefaults.DefaultInitialHttp2StreamWindowSize;
 
-        internal ClientCertificateOption _clientCertificateOptions;
-
         public HttpConnectionSettings()
         {
             bool allowHttp2 = GlobalHttpSettings.SocketsHttpHandler.AllowHttp2;
@@ -81,27 +60,15 @@ namespace System.Net.Http
                 allowHttp3 && allowHttp2 ? HttpVersion.Version30 :
                 allowHttp2 ? HttpVersion.Version20 :
                 HttpVersion.Version11;
-
-            _clientCertificateOptions = ClientCertificateOption.Automatic;
         }
 
         /// <summary>Creates a copy of the settings but with some values normalized to suit the implementation.</summary>
         public HttpConnectionSettings CloneAndNormalize()
         {
-            // Force creation of the cookie container if needed, so the original and clone share the same instance.
-            if (_useCookies && _cookieContainer == null)
-            {
-                _cookieContainer = new CookieContainer();
-            }
-
             var settings = new HttpConnectionSettings()
             {
                 _allowAutoRedirect = _allowAutoRedirect,
-                _automaticDecompression = _automaticDecompression,
-                _cookieContainer = _cookieContainer,
                 _connectTimeout = _connectTimeout,
-                _credentials = _credentials,
-                _defaultProxyCredentials = _defaultProxyCredentials,
                 _expect100ContinueTimeout = _expect100ContinueTimeout,
                 _maxAutomaticRedirections = _maxAutomaticRedirections,
                 _maxConnectionsPerServer = _maxConnectionsPerServer,
@@ -111,34 +78,19 @@ namespace System.Net.Http
                 _maxResponseHeadersLength = _maxResponseHeadersLength,
                 _pooledConnectionLifetime = _pooledConnectionLifetime,
                 _pooledConnectionIdleTimeout = _pooledConnectionIdleTimeout,
-                _preAuthenticate = _preAuthenticate,
                 _properties = _properties,
-                _proxy = _proxy,
-                _sslOptions = _sslOptions?.ShallowClone(), // shallow clone the options for basic prevention of mutation issues while processing
-                _useCookies = _useCookies,
-                _useProxy = _useProxy,
                 _keepAlivePingTimeout = _keepAlivePingTimeout,
                 _keepAlivePingDelay = _keepAlivePingDelay,
                 _keepAlivePingPolicy = _keepAlivePingPolicy,
                 _requestHeaderEncodingSelector = _requestHeaderEncodingSelector,
                 _responseHeaderEncodingSelector = _responseHeaderEncodingSelector,
                 _enableMultipleHttp2Connections = _enableMultipleHttp2Connections,
-                _enableMultipleHttp3Connections = _enableMultipleHttp3Connections,
                 _connectCallback = _connectCallback,
                 _plaintextStreamFilter = _plaintextStreamFilter,
                 _initialHttp2StreamWindowSize = _initialHttp2StreamWindowSize,
                 _activityHeadersPropagator = _activityHeadersPropagator,
-                _defaultCredentialsUsedForProxy = _proxy != null && (_proxy.Credentials == CredentialCache.DefaultCredentials || _defaultProxyCredentials == CredentialCache.DefaultCredentials),
-                _defaultCredentialsUsedForServer = _credentials == CredentialCache.DefaultCredentials,
-                _clientCertificateOptions = _clientCertificateOptions,
                 _impersonationLevel = _impersonationLevel,
             };
-
-            if (GlobalHttpSettings.MetricsHandler.IsGloballyEnabled)
-            {
-                settings._meterFactory = _meterFactory;
-                settings._metrics = _metrics;
-            }
 
             return settings;
         }
@@ -146,12 +98,5 @@ namespace System.Net.Http
         public int MaxResponseHeadersByteLength => (int)Math.Min(int.MaxValue, _maxResponseHeadersLength * 1024L);
 
         public bool EnableMultipleHttp2Connections => _enableMultipleHttp2Connections;
-
-        public bool EnableMultipleHttp3Connections => _enableMultipleHttp3Connections;
-
-        [SupportedOSPlatform("windows")]
-        [SupportedOSPlatform("linux")]
-        [SupportedOSPlatform("macos")]
-        internal byte[] Http3SettingsFrame => field ??= Http3Connection.BuildSettingsFrame(this);
     }
 }

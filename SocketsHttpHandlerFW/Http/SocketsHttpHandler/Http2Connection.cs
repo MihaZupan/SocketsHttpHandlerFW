@@ -1502,7 +1502,7 @@ namespace System.Net.Http
 
             WriteIndexedHeader(_pool.IsSecure ? H2StaticTable.SchemeHttps : H2StaticTable.SchemeHttp, ref headerBuffer);
 
-            if (request.HasHeaders && request.Headers.Host is string host)
+            if (request.Headers.Host is string host)
             {
                 WriteIndexedHeader(H2StaticTable.Authority, host, ref headerBuffer);
             }

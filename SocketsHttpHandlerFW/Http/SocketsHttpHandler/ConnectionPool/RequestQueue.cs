@@ -23,7 +23,9 @@ namespace System.Net.Http
         private int _size; // Number of elements.
         private int _attemptedConnectionsOffset; // The offset from head where we should next peek for a request without a connection attempt
 
-        public RequestQueue()
+#pragma warning disable IDE0060 // Remove unused parameter
+        public RequestQueue(bool dummy = false)
+#pragma warning restore IDE0060 // Remove unused parameter
         {
             _array = Array.Empty<QueueItem>();
             _head = 0;

@@ -21,14 +21,6 @@ namespace System.Net.Http
                 true);
         }
 
-        internal static class MetricsHandler
-        {
-            [FeatureSwitchDefinition("System.Diagnostics.Metrics.Meter.IsSupported")]
-            public static bool IsGloballyEnabled { get; } = RuntimeSettingParser.QueryRuntimeSettingSwitch(
-                "System.Diagnostics.Metrics.Meter.IsSupported",
-                true);
-        }
-
         internal static class SocketsHttpHandler
         {
 #if !TARGET_BROWSER && !TARGET_WASI

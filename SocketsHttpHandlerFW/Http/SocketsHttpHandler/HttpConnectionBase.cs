@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Net.Http.Headers;
-using System.Net.Http.Metrics;
 using System.Net.Security;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -20,9 +19,6 @@ namespace System.Net.Http
         protected readonly HttpConnectionPool _pool;
 
         private static long s_connectionCounter = -1;
-
-        // May be null if none of the counters were enabled when the connection was established.
-        private ConnectionMetrics? _connectionMetrics;
 
         // Indicates whether we've counted this connection as established, so that we can
         // avoid decrementing the counter once it's closed in case telemetry was enabled in between.

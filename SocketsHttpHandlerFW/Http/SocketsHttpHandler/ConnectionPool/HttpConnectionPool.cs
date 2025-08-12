@@ -7,8 +7,6 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Net.Http.Headers;
 using System.Net.Http.HPack;
-using System.Net.Http.QPack;
-using System.Net.Quic;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
@@ -28,10 +26,6 @@ namespace System.Net.Http
         public const int DefaultHttpPort = 80;
         public const int DefaultHttpsPort = 443;
 
-        private static readonly List<SslApplicationProtocol> s_http3ApplicationProtocols = new List<SslApplicationProtocol>() { SslApplicationProtocol.Http3 };
-        private static readonly List<SslApplicationProtocol> s_http2ApplicationProtocols = new List<SslApplicationProtocol>() { SslApplicationProtocol.Http2, SslApplicationProtocol.Http11 };
-        private static readonly List<SslApplicationProtocol> s_http2OnlyApplicationProtocols = new List<SslApplicationProtocol>() { SslApplicationProtocol.Http2 };
-
         private readonly HttpConnectionPoolManager _poolManager;
         private readonly HttpConnectionKind _kind;
         private readonly Uri? _proxyUri;
@@ -50,14 +44,6 @@ namespace System.Net.Http
         // 0 means there were no previous connections, or they hadn't advertised this limit.
         // There is no need to lock when updating these values - we're only interested in saving _a_ value, not necessarily the min/max/last.
         internal uint _lastSeenHttp2MaxHeaderListSize;
-        internal uint _lastSeenHttp3MaxHeaderListSize;
-
-        /// <summary>Options specialized and cached for this pool and its key.</summary>
-        private readonly SslClientAuthenticationOptions? _sslOptionsHttp11;
-        private readonly SslClientAuthenticationOptions? _sslOptionsHttp2;
-        private readonly SslClientAuthenticationOptions? _sslOptionsHttp2Only;
-        private SslClientAuthenticationOptions? _sslOptionsHttp3;
-        private readonly SslClientAuthenticationOptions? _sslOptionsProxy;
 
         private readonly PreAuthCredentialCache? _preAuthCredentials;
 
@@ -79,19 +65,11 @@ namespace System.Net.Http
             _poolManager = poolManager;
             _kind = kind;
             _proxyUri = proxyUri;
-            _maxHttp11Connections = Settings._maxConnectionsPerServer;
             _telemetryServerAddress = telemetryServerAddress;
 
             // The only case where 'host' will not be set is if this is a Proxy connection pool.
             Debug.Assert(host is not null || (kind == HttpConnectionKind.Proxy && proxyUri is not null));
             _originAuthority = new HttpAuthority(host ?? proxyUri!.IdnHost, port);
-
-            _http2Enabled = _poolManager.Settings._maxHttpVersion >= HttpVersion.Version20;
-
-            if (GlobalHttpSettings.SocketsHttpHandler.AllowHttp3)
-            {
-                _http3Enabled = _poolManager.Settings._maxHttpVersion >= HttpVersion.Version30;
-            }
 
             switch (kind)
             {
@@ -100,8 +78,6 @@ namespace System.Net.Http
                     Debug.Assert(port != 0);
                     Debug.Assert(sslHostName == null);
                     Debug.Assert(proxyUri == null);
-
-                    _http3Enabled = false;
                     break;
 
                 case HttpConnectionKind.Https:
@@ -111,68 +87,9 @@ namespace System.Net.Http
                     Debug.Assert(proxyUri == null);
                     break;
 
-                case HttpConnectionKind.Proxy:
-                    Debug.Assert(host == null);
-                    Debug.Assert(port == 0);
-                    Debug.Assert(sslHostName == null);
-                    Debug.Assert(proxyUri != null);
-
-                    _http2Enabled = false;
-                    _http3Enabled = false;
-                    break;
-
-                case HttpConnectionKind.ProxyTunnel:
-                    Debug.Assert(host != null);
-                    Debug.Assert(port != 0);
-                    Debug.Assert(sslHostName == null);
-                    Debug.Assert(proxyUri != null);
-
-                    _http2Enabled = false;
-                    _http3Enabled = false;
-                    break;
-
-                case HttpConnectionKind.SslProxyTunnel:
-                    Debug.Assert(host != null);
-                    Debug.Assert(port != 0);
-                    Debug.Assert(sslHostName != null);
-                    Debug.Assert(proxyUri != null);
-
-                    _http3Enabled = false; // TODO: how do we tunnel HTTP3?
-                    break;
-
-                case HttpConnectionKind.ProxyConnect:
-                    Debug.Assert(host != null);
-                    Debug.Assert(port != 0);
-                    Debug.Assert(sslHostName == null);
-                    Debug.Assert(proxyUri != null);
-
-                    // Don't enforce the max connections limit on proxy tunnels; this would mean that connections to different origin servers
-                    // would compete for the same limited number of connections.
-                    // We will still enforce this limit on the user of the tunnel (i.e. ProxyTunnel or SslProxyTunnel).
-                    _maxHttp11Connections = int.MaxValue;
-
-                    _http2Enabled = false;
-                    _http3Enabled = false;
-                    break;
-
-                case HttpConnectionKind.SocksTunnel:
-                case HttpConnectionKind.SslSocksTunnel:
-                    Debug.Assert(host != null);
-                    Debug.Assert(port != 0);
-                    Debug.Assert(proxyUri != null);
-
-                    _http3Enabled = false; // TODO: SOCKS supports UDP and may be used for HTTP3
-                    break;
-
                 default:
                     Debug.Fail("Unknown HttpConnectionKind in HttpConnectionPool.ctor");
                     break;
-            }
-
-            if (!_http3Enabled)
-            {
-                // Avoid parsing Alt-Svc headers if they won't be used.
-                _altSvcEnabled = false;
             }
 
             string? hostHeader = null;
@@ -183,57 +100,11 @@ namespace System.Net.Http
                 hostHeader = IsDefaultPort
                     ? _originAuthority.HostValue
                     : $"{_originAuthority.HostValue}:{_originAuthority.Port}";
-
-                // Note the IDN hostname should always be ASCII, since it's already been IDNA encoded.
-                byte[] hostHeaderLine = new byte[6 + hostHeader.Length + 2]; // Host: foo\r\n
-                "Host: "u8.CopyTo(hostHeaderLine);
-                Encoding.ASCII.GetBytes(hostHeader, hostHeaderLine.AsSpan(6));
-                hostHeaderLine[^2] = (byte)'\r';
-                hostHeaderLine[^1] = (byte)'\n';
-                _hostHeaderLineBytes = hostHeaderLine;
-
-                Debug.Assert(Encoding.ASCII.GetString(_hostHeaderLineBytes) == $"Host: {hostHeader}\r\n");
-            }
-
-            if (sslHostName != null)
-            {
-                _sslOptionsHttp11 = ConstructSslOptions(poolManager, sslHostName);
-                _sslOptionsHttp11.ApplicationProtocols = null;
-
-                if (_http2Enabled)
-                {
-                    _sslOptionsHttp2 = ConstructSslOptions(poolManager, sslHostName);
-                    _sslOptionsHttp2.ApplicationProtocols = s_http2ApplicationProtocols;
-                    _sslOptionsHttp2Only = ConstructSslOptions(poolManager, sslHostName);
-                    _sslOptionsHttp2Only.ApplicationProtocols = s_http2OnlyApplicationProtocols;
-
-                    // Note:
-                    // The HTTP/2 specification states:
-                    //   "A deployment of HTTP/2 over TLS 1.2 MUST disable renegotiation.
-                    //    An endpoint MUST treat a TLS renegotiation as a connection error (Section 5.4.1)
-                    //    of type PROTOCOL_ERROR."
-                    // which suggests we should do:
-                    //   _sslOptionsHttp2.AllowRenegotiation = false;
-                    // However, if AllowRenegotiation is set to false, that will also prevent
-                    // renegotation if the server denies the HTTP/2 request and causes a
-                    // downgrade to HTTP/1.1, and the current APIs don't provide a mechanism
-                    // by which AllowRenegotiation could be set back to true in that case.
-                    // For now, if an HTTP/2 server erroneously issues a renegotiation, we'll
-                    // allow it.
-                }
             }
 
             if (hostHeader is not null)
             {
-                if (_http2Enabled)
-                {
-                    _http2EncodedAuthorityHostHeader = HPackEncoder.EncodeLiteralHeaderFieldWithoutIndexingToAllocatedArray(H2StaticTable.Authority, hostHeader);
-                }
-
-                if (GlobalHttpSettings.SocketsHttpHandler.AllowHttp3 && _http3Enabled)
-                {
-                    _http3EncodedAuthorityHostHeader = QPackEncoder.EncodeLiteralHeaderFieldWithStaticNameReferenceToArray(H3StaticTable.Authority, hostHeader);
-                }
+                _http2EncodedAuthorityHostHeader = HPackEncoder.EncodeLiteralHeaderFieldWithoutIndexingToAllocatedArray(H2StaticTable.Authority, hostHeader);
             }
 
             // Set up for PreAuthenticate.  Access to this cache is guarded by a lock on the cache itself.
@@ -242,44 +113,10 @@ namespace System.Net.Http
                 _preAuthCredentials = new PreAuthCredentialCache();
             }
 
-            _http11RequestQueue = new RequestQueue<HttpConnection>();
-            if (_http2Enabled)
-            {
-                _http2RequestQueue = new RequestQueue<Http2Connection?>();
-            }
-            if (GlobalHttpSettings.SocketsHttpHandler.AllowHttp3 && _http3Enabled)
-            {
-                _http3RequestQueue = new RequestQueue<Http3Connection?>();
-            }
-
-            if (_proxyUri != null && HttpUtilities.IsSupportedSecureScheme(_proxyUri.Scheme))
-            {
-                _sslOptionsProxy = ConstructSslOptions(poolManager, _proxyUri.IdnHost);
-                _sslOptionsProxy.ApplicationProtocols = null;
-            }
+            _http2RequestQueue = new RequestQueue<Http2Connection?>();
+            _availableHttp2Connections = new List<Http2Connection>();
 
             if (NetEventSource.Log.IsEnabled()) Trace($"{this}");
-        }
-
-        private static SslClientAuthenticationOptions ConstructSslOptions(HttpConnectionPoolManager poolManager, string sslHostName)
-        {
-            Debug.Assert(sslHostName != null);
-
-            SslClientAuthenticationOptions sslOptions = poolManager.Settings._sslOptions?.ShallowClone() ?? new SslClientAuthenticationOptions();
-
-            // This is only set if we are underlying handler for HttpClientHandler
-            if (poolManager.Settings._clientCertificateOptions == ClientCertificateOption.Manual && sslOptions.LocalCertificateSelectionCallback != null &&
-                    (sslOptions.ClientCertificates == null || sslOptions.ClientCertificates.Count == 0))
-            {
-                // If we have no client certificates do not set callback when internal selection is used.
-                // It breaks TLS resume on Linux
-                sslOptions.LocalCertificateSelectionCallback = null;
-            }
-
-            // Set TargetHost for SNI
-            sslOptions.TargetHost = sslHostName;
-
-            return sslOptions;
         }
 
         public string? TelemetryServerAddress => _telemetryServerAddress;
@@ -289,7 +126,6 @@ namespace System.Net.Http
         public bool IsSecure => _kind == HttpConnectionKind.Https || _kind == HttpConnectionKind.SslProxyTunnel || _kind == HttpConnectionKind.SslSocksTunnel;
         public Uri? ProxyUri => _proxyUri;
         public ICredentials? ProxyCredentials => _poolManager.ProxyCredentials;
-        public PreAuthCredentialCache? PreAuthCredentials => _preAuthCredentials;
         public bool IsDefaultPort => OriginAuthority.Port == (IsSecure ? DefaultHttpsPort : DefaultHttpPort);
         private bool DoProxyAuth => (_kind == HttpConnectionKind.Proxy || _kind == HttpConnectionKind.ProxyConnect);
 
@@ -298,12 +134,12 @@ namespace System.Net.Http
         {
             get
             {
-                Debug.Assert(!Monitor.IsEntered(_http11Connections));
-                return _http11Connections;
+                Debug.Assert(!Monitor.IsEntered(_availableHttp2Connections));
+                return _availableHttp2Connections;
             }
         }
 
-        public bool HasSyncObjLock => Monitor.IsEntered(_http11Connections);
+        public bool HasSyncObjLock => Monitor.IsEntered(_availableHttp2Connections);
 
         // Overview of connection management (mostly HTTP version independent):
         //
@@ -342,51 +178,7 @@ namespace System.Net.Http
 
         public ValueTask<HttpResponseMessage> SendAsync(HttpRequestMessage request, bool async, bool doRequestAuth, CancellationToken cancellationToken)
         {
-            // We need the User-Agent header when we send a CONNECT request to the proxy.
-            // We must read the header early, before we return the ownership of the request back to the user.
-            if ((Kind is HttpConnectionKind.ProxyTunnel or HttpConnectionKind.SslProxyTunnel) &&
-                request.HasHeaders &&
-                request.Headers.NonValidated.TryGetValues(HttpKnownHeaderNames.UserAgent, out HeaderStringValues userAgent))
-            {
-                _connectTunnelUserAgent = userAgent.ToString();
-            }
-
-            if (doRequestAuth && Settings._credentials != null)
-            {
-                return AuthenticationHelper.SendWithRequestAuthAsync(request, async, Settings._credentials, Settings._preAuthenticate, this, cancellationToken);
-            }
-
-            return SendWithProxyAuthAsync(request, async, doRequestAuth, cancellationToken);
-        }
-
-        public ValueTask<HttpResponseMessage> SendWithProxyAuthAsync(HttpRequestMessage request, bool async, bool doRequestAuth, CancellationToken cancellationToken)
-        {
-            if (DoProxyAuth && ProxyCredentials is not null)
-            {
-                return AuthenticationHelper.SendWithProxyAuthAsync(request, _proxyUri!, async, ProxyCredentials, doRequestAuth, this, cancellationToken);
-            }
-
             return SendWithVersionDetectionAndRetryAsync(request, async, doRequestAuth, cancellationToken);
-        }
-
-        private Task<HttpResponseMessage> SendWithNtConnectionAuthAsync(HttpConnection connection, HttpRequestMessage request, bool async, bool doRequestAuth, CancellationToken cancellationToken)
-        {
-            if (doRequestAuth && Settings._credentials != null)
-            {
-                return AuthenticationHelper.SendWithNtConnectionAuthAsync(request, async, Settings._credentials, Settings._impersonationLevel, connection, this, cancellationToken);
-            }
-
-            return SendWithNtProxyAuthAsync(connection, request, async, cancellationToken);
-        }
-
-        public Task<HttpResponseMessage> SendWithNtProxyAuthAsync(HttpConnection connection, HttpRequestMessage request, bool async, CancellationToken cancellationToken)
-        {
-            if (DoProxyAuth && ProxyCredentials is not null)
-            {
-                return AuthenticationHelper.SendWithNtProxyAuthAsync(request, ProxyUri!, async, ProxyCredentials, HttpHandlerDefaults.DefaultImpersonationLevel, connection, this, cancellationToken);
-            }
-
-            return connection.SendAsync(request, async, cancellationToken);
         }
 
         public async ValueTask<HttpResponseMessage> SendWithVersionDetectionAndRetryAsync(HttpRequestMessage request, bool async, bool doRequestAuth, CancellationToken cancellationToken)
@@ -397,103 +189,24 @@ namespace System.Net.Http
             int retryCount = 0;
             while (true)
             {
-                HttpConnectionWaiter<HttpConnection>? http11ConnectionWaiter = null;
                 HttpConnectionWaiter<Http2Connection?>? http2ConnectionWaiter = null;
                 try
                 {
                     HttpResponseMessage? response = null;
 
-                    // Use HTTP/3 if possible.
-                    if (GlobalHttpSettings.SocketsHttpHandler.AllowHttp3 && // guard to enable trimming HTTP/3 support
-                        _http3Enabled &&
-                        (request.Version.Major >= 3 || (request.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher && IsSecure)) &&
-                        !request.IsExtendedConnectRequest)
-                    {
-                        Debug.Assert(async);
-                        if (QuicConnection.IsSupported)
-                        {
-                            if (_sslOptionsHttp3 == null)
-                            {
-                                // deferred creation. We use atomic exchange to be sure all threads point to single object to mimic ctor behavior.
-                                SslClientAuthenticationOptions sslOptionsHttp3 = ConstructSslOptions(_poolManager, _sslOptionsHttp11!.TargetHost!);
-                                sslOptionsHttp3.ApplicationProtocols = s_http3ApplicationProtocols;
-                                Interlocked.CompareExchange(ref _sslOptionsHttp3, sslOptionsHttp3, null);
-                            }
-
-                            response = await TrySendUsingHttp3Async(request, cancellationToken).ConfigureAwait(false);
-                        }
-                        else
-                        {
-                            _altSvcEnabled = false;
-                            _http3Enabled = false;
-                        }
-                    }
-
-                    if (response is null)
-                    {
-                        // We could not use HTTP/3. Do not continue if downgrade is not allowed.
-                        if (request.Version.Major >= 3 && request.VersionPolicy != HttpVersionPolicy.RequestVersionOrLower)
-                        {
-                            ThrowGetVersionException(request, 3);
-                        }
-
-                        // Use HTTP/2 if possible.
-                        if (_http2Enabled &&
-                            (request.Version.Major >= 2 || (request.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher && IsSecure)) &&
-                            (request.VersionPolicy != HttpVersionPolicy.RequestVersionOrLower || IsSecure)) // prefer HTTP/1.1 if connection is not secured and downgrade is possible
-                        {
-                            if (!TryGetPooledHttp2Connection(request, out Http2Connection? connection, out http2ConnectionWaiter) &&
+                    if (!TryGetPooledHttp2Connection(request, out Http2Connection? connection, out http2ConnectionWaiter) &&
                                 http2ConnectionWaiter != null)
-                            {
-                                connection = await http2ConnectionWaiter.WaitForConnectionAsync(request, this, async, cancellationToken).ConfigureAwait(false);
-                            }
-
-                            Debug.Assert(connection is not null || !_http2Enabled);
-                            if (connection is not null)
-                            {
-                                if (request.IsExtendedConnectRequest)
-                                {
-                                    await connection.InitialSettingsReceived.WaitWithCancellationAsync(cancellationToken).ConfigureAwait(false);
-                                    if (!connection.IsConnectEnabled)
-                                    {
-                                        HttpRequestException exception = new(HttpRequestError.ExtendedConnectNotSupported, SR.net_unsupported_extended_connect);
-                                        exception.Data["SETTINGS_ENABLE_CONNECT_PROTOCOL"] = false;
-                                        throw exception;
-                                    }
-                                }
-
-                                response = await connection.SendAsync(request, async, cancellationToken).ConfigureAwait(false);
-                            }
-                        }
-
-                        if (response is null)
-                        {
-                            // We could not use HTTP/2. Do not continue if downgrade is not allowed.
-                            if (request.Version.Major >= 2 && request.VersionPolicy != HttpVersionPolicy.RequestVersionOrLower)
-                            {
-                                ThrowGetVersionException(request, 2);
-                            }
-
-                            // Use HTTP/1.x.
-                            if (!TryGetPooledHttp11Connection(request, async, out HttpConnection? connection, out http11ConnectionWaiter))
-                            {
-                                connection = await http11ConnectionWaiter.WaitForConnectionAsync(request, this, async, cancellationToken).ConfigureAwait(false);
-                            }
-
-                            connection.Acquire(); // In case we are doing Windows (i.e. connection-based) auth, we need to ensure that we hold on to this specific connection while auth is underway.
-                            try
-                            {
-                                response = await SendWithNtConnectionAuthAsync(connection, request, async, doRequestAuth, cancellationToken).ConfigureAwait(false);
-                            }
-                            finally
-                            {
-                                connection.Release();
-                            }
-                        }
+                    {
+                        connection = await http2ConnectionWaiter.WaitForConnectionAsync(request, this, async, cancellationToken).ConfigureAwait(false);
                     }
 
-                    ProcessAltSvc(response);
-                    return response;
+                    Debug.Assert(connection is not null);
+                    if (connection is not null)
+                    {
+                        response = await connection.SendAsync(request, async, cancellationToken).ConfigureAwait(false);
+                    }
+
+                    return response!;
                 }
                 catch (HttpRequestException e) when (e.AllowRetry == RequestRetryType.RetryOnConnectionFailure)
                 {
@@ -547,8 +260,6 @@ namespace System.Net.Http
                 {
                     // We never cancel both attempts at the same time. When downgrade happens, it's possible that both waiters are non-null,
                     // but in that case http2ConnectionWaiter.ConnectionCancellationTokenSource shall be null.
-                    Debug.Assert(http11ConnectionWaiter is null || http2ConnectionWaiter?.ConnectionCancellationTokenSource is null);
-                    http11ConnectionWaiter?.SetTimeoutToPendingConnectionAttempt(this, cancellationToken.IsCancellationRequested);
                     http2ConnectionWaiter?.SetTimeoutToPendingConnectionAttempt(this, cancellationToken.IsCancellationRequested);
                 }
             }
@@ -569,40 +280,7 @@ namespace System.Net.Http
                 {
                     case HttpConnectionKind.Http:
                     case HttpConnectionKind.Https:
-                    case HttpConnectionKind.ProxyConnect:
                         stream = await ConnectToTcpHostAsync(_originAuthority.IdnHost, _originAuthority.Port, request, async, cancellationToken).ConfigureAwait(false);
-                        // remoteEndPoint is returned for diagnostic purposes.
-                        remoteEndPoint = GetRemoteEndPoint(stream);
-                        if (_kind == HttpConnectionKind.ProxyConnect && _sslOptionsProxy != null)
-                        {
-                            stream = await ConnectHelper.EstablishSslConnectionAsync(_sslOptionsProxy, request, async, stream, cancellationToken).ConfigureAwait(false);
-                        }
-                        break;
-
-                    case HttpConnectionKind.Proxy:
-                        stream = await ConnectToTcpHostAsync(_proxyUri!.IdnHost, _proxyUri.Port, request, async, cancellationToken).ConfigureAwait(false);
-                        // remoteEndPoint is returned for diagnostic purposes.
-                        remoteEndPoint = GetRemoteEndPoint(stream);
-                        if (_sslOptionsProxy != null)
-                        {
-                            stream = await ConnectHelper.EstablishSslConnectionAsync(_sslOptionsProxy, request, async, stream, cancellationToken).ConfigureAwait(false);
-                        }
-                        break;
-
-                    case HttpConnectionKind.ProxyTunnel:
-                    case HttpConnectionKind.SslProxyTunnel:
-                        stream = await EstablishProxyTunnelAsync(async, cancellationToken).ConfigureAwait(false);
-
-                        if (stream is HttpContentStream contentStream && contentStream._connection?._stream is Stream innerStream)
-                        {
-                            remoteEndPoint = GetRemoteEndPoint(innerStream);
-                        }
-
-                        break;
-
-                    case HttpConnectionKind.SocksTunnel:
-                    case HttpConnectionKind.SslSocksTunnel:
-                        stream = await EstablishSocksTunnel(request, async, cancellationToken).ConfigureAwait(false);
                         // remoteEndPoint is returned for diagnostic purposes.
                         remoteEndPoint = GetRemoteEndPoint(stream);
                         break;
@@ -682,10 +360,7 @@ namespace System.Net.Http
                         }
                         else
                         {
-                            using (cancellationToken.UnsafeRegister(static s => ((Socket)s!).Dispose(), socket))
-                            {
-                                socket.Connect(endPoint);
-                            }
+                            throw new NotImplementedException();
                         }
 
                         stream = new NetworkStream(socket, ownsSocket: true);
@@ -705,23 +380,6 @@ namespace System.Net.Http
                     CancellationHelper.CreateOperationCanceledException(innerException: null, cancellationToken) :
                     ConnectHelper.CreateWrappedException(ex, host, port, cancellationToken);
             }
-        }
-
-        private SslClientAuthenticationOptions GetSslOptionsForRequest(HttpRequestMessage request)
-        {
-            if (_http2Enabled)
-            {
-                if (request.Version.Major >= 2 && request.VersionPolicy != HttpVersionPolicy.RequestVersionOrLower)
-                {
-                    return _sslOptionsHttp2Only!;
-                }
-
-                if (request.Version.Major >= 2 || request.VersionPolicy == HttpVersionPolicy.RequestVersionOrHigher)
-                {
-                    return _sslOptionsHttp2!;
-                }
-            }
-            return _sslOptionsHttp11!;
         }
 
         private async ValueTask<Stream> ApplyPlaintextFilterAsync(bool async, Stream stream, Version httpVersion, HttpRequestMessage request, CancellationToken cancellationToken)
@@ -765,55 +423,6 @@ namespace System.Net.Http
             }
 
             return newStream;
-        }
-
-        private async ValueTask<Stream> EstablishProxyTunnelAsync(bool async, CancellationToken cancellationToken)
-        {
-            // Send a CONNECT request to the proxy server to establish a tunnel.
-            HttpRequestMessage tunnelRequest = new HttpRequestMessage(HttpMethod.Connect, _proxyUri);
-            tunnelRequest.Headers.Host = $"{_originAuthority.IdnHost}:{_originAuthority.Port}";    // This specifies destination host/port to connect to
-
-            if (_connectTunnelUserAgent is not null)
-            {
-                tunnelRequest.Headers.TryAddWithoutValidation(KnownHeaders.UserAgent.Descriptor, _connectTunnelUserAgent);
-            }
-
-            HttpResponseMessage tunnelResponse = await _poolManager.SendProxyConnectAsync(tunnelRequest, _proxyUri!, async, cancellationToken).ConfigureAwait(false);
-
-            if (tunnelResponse.StatusCode != HttpStatusCode.OK)
-            {
-                tunnelResponse.Dispose();
-                throw new HttpRequestException(HttpRequestError.ProxyTunnelError, SR.Format(SR.net_http_proxy_tunnel_returned_failure_status_code, _proxyUri, (int)tunnelResponse.StatusCode), statusCode: tunnelResponse.StatusCode);
-            }
-
-            try
-            {
-                return tunnelResponse.Content.ReadAsStream(cancellationToken);
-            }
-            catch
-            {
-                tunnelResponse.Dispose();
-                throw;
-            }
-        }
-
-        private async ValueTask<Stream> EstablishSocksTunnel(HttpRequestMessage request, bool async, CancellationToken cancellationToken)
-        {
-            Debug.Assert(_proxyUri != null);
-
-            Stream stream = await ConnectToTcpHostAsync(_proxyUri.IdnHost, _proxyUri.Port, request, async, cancellationToken).ConfigureAwait(false);
-
-            try
-            {
-                await SocksHelper.EstablishSocksTunnelAsync(stream, _originAuthority.IdnHost, _originAuthority.Port, _proxyUri, ProxyCredentials, async, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception e) when (e is not OperationCanceledException)
-            {
-                Debug.Assert(e is not HttpRequestException);
-                throw new HttpRequestException(HttpRequestError.ProxyTunnelError, SR.net_http_proxy_tunnel_error, e);
-            }
-
-            return stream;
         }
 
         private CancellationTokenSource GetConnectTimeoutCancellationTokenSource<T>(HttpConnectionWaiter<T> waiter)
@@ -906,7 +515,6 @@ namespace System.Net.Http
                 }
 
                 _disposed = true;
-                _http11RequestQueueIsEmptyAndNotDisposed = false;
 
                 if (NetEventSource.Log.IsEnabled()) Trace("Disposing the pool.");
 
@@ -917,36 +525,8 @@ namespace System.Net.Http
                     _availableHttp2Connections.Clear();
                 }
 
-                if (GlobalHttpSettings.SocketsHttpHandler.AllowHttp3 && _availableHttp3Connections is not null)
-                {
-                    toDispose ??= new();
-                    toDispose.AddRange(_availableHttp3Connections);
-                    _associatedHttp3ConnectionCount -= _availableHttp3Connections.Count;
-                    _availableHttp3Connections.Clear();
-                }
-
-                if (_authorityExpireTimer != null)
-                {
-                    _authorityExpireTimer.Dispose();
-                    _authorityExpireTimer = null;
-                }
-
-                if (_altSvcBlocklistTimerCancellation != null)
-                {
-                    _altSvcBlocklistTimerCancellation.Cancel();
-                    _altSvcBlocklistTimerCancellation.Dispose();
-                    _altSvcBlocklistTimerCancellation = null;
-                }
-
                 Debug.Assert((_availableHttp2Connections?.Count ?? 0) == 0, $"Expected {nameof(_availableHttp2Connections)}.{nameof(_availableHttp2Connections.Count)} == 0");
             }
-
-            // Dispose connections outside the lock to avoid lock re-entrancy issues.
-
-            // This will trigger the disposal of Http11 connections.
-            // Note: Http11 connections will decrement the _associatedHttp11ConnectionCount when disposed.
-            // Http2 connections will not, hence the difference in handing _associatedHttp2ConnectionCount.
-            ProcessHttp11RequestQueue(null);
 
             toDispose?.ForEach(c => c.Dispose());
         }
@@ -973,7 +553,7 @@ namespace System.Net.Http
                 // if a pool was used since the last time we cleaned up, give it another chance. New pools
                 // start out saying they've recently been used, to give them a bit of breathing room and time
                 // for the initial collection to be added to it.
-                if (!_usedSinceLastCleanup && _associatedHttp11ConnectionCount == 0 && _associatedHttp2ConnectionCount == 0)
+                if (!_usedSinceLastCleanup && _associatedHttp2ConnectionCount == 0)
                 {
                     _disposed = true;
                     return true; // Pool is disposed of.  It should be removed.
@@ -983,8 +563,6 @@ namespace System.Net.Http
                 // will be purged next time around.
                 _usedSinceLastCleanup = false;
 
-                ScavengeHttp11ConnectionStack(this, _http11Connections, ref toDispose, nowTicks, pooledConnectionLifetime, pooledConnectionIdleTimeout);
-
                 if (_availableHttp2Connections is not null)
                 {
                     int removed = ScavengeHttp2ConnectionList(_availableHttp2Connections, ref toDispose, nowTicks, pooledConnectionLifetime, pooledConnectionIdleTimeout);
@@ -992,14 +570,6 @@ namespace System.Net.Http
 
                     // Note: Http11 connections will decrement the _associatedHttp11ConnectionCount when disposed.
                     // Http2 connections will not, hence the difference in handing _associatedHttp2ConnectionCount.
-                }
-                if (GlobalHttpSettings.SocketsHttpHandler.AllowHttp3 && _availableHttp3Connections is not null)
-                {
-                    int removed = ScavengeHttp3ConnectionList(_availableHttp3Connections, ref toDispose, nowTicks, pooledConnectionLifetime, pooledConnectionIdleTimeout);
-                    _associatedHttp3ConnectionCount -= removed;
-
-                    // Note: Http11 connections will decrement the _associatedHttp11ConnectionCount when disposed.
-                    // Http3 connections will not, hence the difference in handing _associatedHttp3ConnectionCount.
                 }
             }
 
@@ -1016,15 +586,7 @@ namespace System.Net.Http
         }
 
         // For diagnostic purposes
-        public override string ToString() =>
-            $"{nameof(HttpConnectionPool)} " +
-            (_proxyUri == null ?
-                (_sslOptionsHttp11 == null ?
-                    $"http://{_originAuthority}" :
-                    $"https://{_originAuthority}" + (_sslOptionsHttp11.TargetHost != _originAuthority.IdnHost ? $", SSL TargetHost={_sslOptionsHttp11.TargetHost}" : null)) :
-                (_sslOptionsHttp11 == null ?
-                    $"Proxy {_proxyUri}" :
-                    $"https://{_originAuthority}/ tunnelled via Proxy {_proxyUri}" + (_sslOptionsHttp11.TargetHost != _originAuthority.IdnHost ? $", SSL TargetHost={_sslOptionsHttp11.TargetHost}" : null)));
+        public override string ToString() => $"{nameof(HttpConnectionPool)} {_originAuthority}";
 
         public void Trace(string? message, [CallerMemberName] string? memberName = null) =>
             NetEventSource.Log.HandlerMessage(
