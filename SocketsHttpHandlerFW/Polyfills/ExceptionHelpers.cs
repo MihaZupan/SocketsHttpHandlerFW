@@ -1,6 +1,6 @@
 ﻿namespace System
 {
-    public static class ArgumentNullExceptionEx
+    internal static class ArgumentNullExceptionEx
     {
         public static void ThrowIfNull(object? value)
         {
@@ -13,7 +13,7 @@
         }
     }
 
-    public static class ArgumentOutOfRangeExceptionEx
+    internal static class ArgumentOutOfRangeExceptionEx
     {
         public static void ThrowIfNegativeOrZero(int value)
         {
@@ -36,7 +36,7 @@
         }
     }
 
-    public static class ObjectDisposedExceptionEx
+    internal static class ObjectDisposedExceptionEx
     {
         public static void ThrowIf(bool condition, object obj)
         {

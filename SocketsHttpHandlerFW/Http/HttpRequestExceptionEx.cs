@@ -3,7 +3,7 @@
 
 namespace System.Net.Http
 {
-    public class HttpRequestExceptionEx : HttpRequestException
+    public sealed class HttpRequestExceptionEx : HttpRequestException
     {
         internal RequestRetryType AllowRetry { get; } = RequestRetryType.NoRetry;
 

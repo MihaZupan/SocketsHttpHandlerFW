@@ -1,6 +1,6 @@
 ﻿namespace System
 {
-    public static class EnvironmentEx
+    internal static class EnvironmentEx
     {
         public static long TickCount64
         {
