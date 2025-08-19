@@ -12,10 +12,10 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace System.Net.Http
+namespace System.Net.Http.DoNotUseInProduction.TestingOnly
 {
     [UnsupportedOSPlatform("browser")]
-    public sealed class CompatSocketsHttpHandler : HttpMessageHandler
+    public sealed class SocketsHttpHandler : HttpMessageHandler
     {
         private readonly HttpConnectionSettings _settings = new HttpConnectionSettings();
         private HttpMessageHandlerStage? _handler;
@@ -171,7 +171,7 @@ namespace System.Net.Http
         }
 
         /// <summary>
-        /// Defines the initial HTTP2 stream receive window size for all connections opened by the this <see cref="CompatSocketsHttpHandler"/>.
+        /// Defines the initial HTTP2 stream receive window size for all connections opened by the this <see cref="SocketsHttpHandler"/>.
         /// </summary>
         /// <remarks>
         /// Larger the values may lead to faster download speed, but potentially higher memory footprint.
@@ -199,7 +199,7 @@ namespace System.Net.Http
         /// <summary>
         /// Gets or sets the keep alive ping delay. The client will send a keep alive ping to the server if it
         /// doesn't receive any frames on a connection for this period of time. This property is used together with
-        /// <see cref="CompatSocketsHttpHandler.KeepAlivePingTimeout"/> to close broken connections.
+        /// <see cref="SocketsHttpHandler.KeepAlivePingTimeout"/> to close broken connections.
         /// <para>
         /// Delay value must be greater than or equal to 1 second. Set to <see cref="Timeout.InfiniteTimeSpan"/> to
         /// disable the keep alive ping.

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Net.Http;
+using System.Net.Http.DoNotUseInProduction.TestingOnly;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
@@ -11,7 +12,7 @@ namespace ClientTest
         {
             Console.WriteLine(RuntimeInformation.FrameworkDescription);
 
-            var handler = new CompatSocketsHttpHandler
+            var handler = new SocketsHttpHandler
             {
                 EnableMultipleHttp2Connections = true
             };
