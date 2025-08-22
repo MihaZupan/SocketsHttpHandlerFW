@@ -10,7 +10,24 @@
     <NoWarn>$(NoWarn);IDE0130;CS3021;CS8600;CS8601;CS8602</NoWarn>
     <SignAssembly>True</SignAssembly>
     <AssemblyOriginatorKeyFile>..\key.snk</AssemblyOriginatorKeyFile>
+    <Authors>MihaZupan</Authors>
+    <Description>A partial port of SocketsHttpHandler to .NET Framework for HTTP/2 testing.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/MihaZupan/SocketsHttpHandlerFW</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/MihaZupan/SocketsHttpHandlerFW.git</RepositoryUrl>
+    <PackageId>SocketsHttpHandlerFW</PackageId>
+    <Version>0.1.0</Version>
+    <PackageTags>SocketsHttpHandler;Framework</PackageTags>
+    <GeneratePackageOnBuild>true</GeneratePackageOnBuild>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <DebugType>embedded</DebugType>
+    <ContinuousIntegrationBuild>true</ContinuousIntegrationBuild>
   </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="..\README.md" Pack="true" PackagePath="\"/>
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Bcl.HashCode" Version="6.0.0" />
@@ -18,6 +35,7 @@
     <PackageReference Include="System.Net.Http" Version="4.3.4" />
     <PackageReference Include="System.Threading.Channels" Version="9.0.8" />
     <PackageReference Include="System.Threading.Tasks.Extensions" Version="4.6.3" />
+    <PackageReference Include="Microsoft.SourceLink.GitHub" Version="8.0.0" PrivateAssets="All"/>
   </ItemGroup>
 
 </Project>

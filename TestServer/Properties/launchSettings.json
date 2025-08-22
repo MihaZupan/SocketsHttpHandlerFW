@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "TestServer": {
+      "commandName": "Project",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      }
+    }
+  }
+}
