@@ -370,6 +370,16 @@ namespace System.Net.Http.DoNotUseInProduction.TestingOnly
             }
         }
 
+        public LocalCertificateSelectionCallback? LocalCertificateSelectionCallback
+        {
+            get => _settings._localCertificateSelectionCallback;
+            set
+            {
+                CheckDisposedOrStarted();
+                _settings._localCertificateSelectionCallback = value;
+            }
+        }
+
         protected override void Dispose(bool disposing)
         {
             if (disposing && !_disposed)

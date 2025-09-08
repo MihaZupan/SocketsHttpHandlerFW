@@ -38,6 +38,7 @@ namespace System.Net.Http
         internal HeaderEncodingSelector<HttpRequestMessage>? _responseHeaderEncodingSelector;
 
         internal RemoteCertificateValidationCallback? _remoteCertificateValidationCallback;
+        internal LocalCertificateSelectionCallback? _localCertificateSelectionCallback;
 
         internal bool _enableMultipleHttp2Connections;
 
@@ -79,6 +80,7 @@ namespace System.Net.Http
                 _requestHeaderEncodingSelector = _requestHeaderEncodingSelector,
                 _responseHeaderEncodingSelector = _responseHeaderEncodingSelector,
                 _remoteCertificateValidationCallback = _remoteCertificateValidationCallback,
+                _localCertificateSelectionCallback = _localCertificateSelectionCallback,
                 _enableMultipleHttp2Connections = _enableMultipleHttp2Connections,
                 _connectCallback = _connectCallback,
                 _plaintextStreamFilter = _plaintextStreamFilter,

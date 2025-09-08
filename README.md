@@ -6,7 +6,7 @@ Does **NOT** support:
 - HTTP/1 and HTTP/3
 - Proxies
 - Request & connection auth
-- SslOptions (besides remote cert validation)
+- SslOptions (besides remote cert validation and local cert selection)
 - Auto decompression
 - Metrics, distributed tracing
 - Probably something else :shrug:

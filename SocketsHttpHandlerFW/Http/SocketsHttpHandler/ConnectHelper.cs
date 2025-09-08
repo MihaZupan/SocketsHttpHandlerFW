@@ -34,7 +34,7 @@ namespace System.Net.Http
 
         public static async ValueTask<SslStream> EstablishSslConnectionAsync(HttpConnectionSettings settings, string host, HttpRequestMessage request, bool async, Stream stream, CancellationToken cancellationToken)
         {
-            var sslStream = new SslStream(stream, leaveInnerStreamOpen: false, settings._remoteCertificateValidationCallback);
+            var sslStream = new SslStream(stream, leaveInnerStreamOpen: false, settings._remoteCertificateValidationCallback, settings._localCertificateSelectionCallback);
 
             try
             {
