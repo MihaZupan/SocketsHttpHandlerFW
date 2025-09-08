@@ -369,6 +369,14 @@ namespace System.Net.Http.DoNotUseInProduction.TestingOnly
             HttpConnectionPoolManager poolManager = new HttpConnectionPoolManager(settings);
             HttpMessageHandlerStage handler = new HttpConnectionHandler(poolManager);
 
+            if (settings._allowAutoRedirect)
+            {
+                // Just as with WinHttpHandler, for security reasons, we do not support authentication on redirects
+                // if the credential is anything other than a CredentialCache.
+                // We allow credentials in a CredentialCache since they are specifically tied to URIs.
+                handler = new RedirectHandler(settings._maxAutomaticRedirections, handler);
+            }
+
             // Ensure a single handler is used for all requests.
             if (Interlocked.CompareExchange(ref _handler, handler, null) != null)
             {
