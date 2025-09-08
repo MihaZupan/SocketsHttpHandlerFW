@@ -4,7 +4,6 @@ A partial port of `SocketsHttpHandler` to .NET Framework for HTTP/2 testing.
 
 Does **NOT** support:
 - HTTP/1 and HTTP/3
-- Cookies
 - Proxies
 - Request & connection auth
 - SslOptions (besides remote cert validation)

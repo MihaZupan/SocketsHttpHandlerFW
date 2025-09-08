@@ -2,10 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.IO;
 using System.Net.Security;
-using System.Runtime.Versioning;
 using System.Security.Principal;
 using System.Threading;
 using System.Threading.Tasks;
@@ -15,6 +13,9 @@ namespace System.Net.Http
     /// <summary>Provides a state bag of settings for configuring HTTP connections.</summary>
     internal sealed class HttpConnectionSettings
     {
+        internal bool _useCookies = HttpHandlerDefaults.DefaultUseCookies;
+        internal CookieContainer? _cookieContainer;
+
         internal TokenImpersonationLevel _impersonationLevel = HttpHandlerDefaults.DefaultImpersonationLevel;   // this is here to support impersonation on HttpWebRequest
 
         internal bool _allowAutoRedirect = HttpHandlerDefaults.DefaultAutomaticRedirection;
@@ -51,9 +52,16 @@ namespace System.Net.Http
         /// <summary>Creates a copy of the settings but with some values normalized to suit the implementation.</summary>
         public HttpConnectionSettings CloneAndNormalize()
         {
+            // Force creation of the cookie container if needed, so the original and clone share the same instance.
+            if (_useCookies && _cookieContainer == null)
+            {
+                _cookieContainer = new CookieContainer();
+            }
+
             var settings = new HttpConnectionSettings()
             {
                 _allowAutoRedirect = _allowAutoRedirect,
+                _cookieContainer = _cookieContainer,
                 _connectTimeout = _connectTimeout,
                 _expect100ContinueTimeout = _expect100ContinueTimeout,
                 _maxAutomaticRedirections = _maxAutomaticRedirections,
@@ -64,6 +72,7 @@ namespace System.Net.Http
                 _pooledConnectionLifetime = _pooledConnectionLifetime,
                 _pooledConnectionIdleTimeout = _pooledConnectionIdleTimeout,
                 _properties = _properties,
+                _useCookies = _useCookies,
                 _keepAlivePingTimeout = _keepAlivePingTimeout,
                 _keepAlivePingDelay = _keepAlivePingDelay,
                 _keepAlivePingPolicy = _keepAlivePingPolicy,

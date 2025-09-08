@@ -34,6 +34,27 @@ namespace System.Net.Http.DoNotUseInProduction.TestingOnly
             }
         }
 
+        public bool UseCookies
+        {
+            get => _settings._useCookies;
+            set
+            {
+                CheckDisposedOrStarted();
+                _settings._useCookies = value;
+            }
+        }
+
+        [AllowNull]
+        public CookieContainer CookieContainer
+        {
+            get => _settings._cookieContainer ??= new CookieContainer();
+            set
+            {
+                CheckDisposedOrStarted();
+                _settings._cookieContainer = value;
+            }
+        }
+
         public bool AllowAutoRedirect
         {
             get => _settings._allowAutoRedirect;

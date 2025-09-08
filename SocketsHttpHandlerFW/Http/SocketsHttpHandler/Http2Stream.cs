@@ -1078,6 +1078,12 @@ namespace System.Net.Http
                     responseContent.SetStream(new Http2ReadStream(this));
                 }
                 if (NetEventSource.Log.IsEnabled()) Trace($"Received response: {_response}");
+
+                // Process Set-Cookie headers.
+                if (_connection._pool.Settings._useCookies)
+                {
+                    CookieHelper.ProcessReceivedCookies(_response, _connection._pool.Settings._cookieContainer!);
+                }
             }
 
             private (bool wait, int bytesRead) TryReadFromBuffer(Span<byte> buffer, bool partOfSyncRead = false)

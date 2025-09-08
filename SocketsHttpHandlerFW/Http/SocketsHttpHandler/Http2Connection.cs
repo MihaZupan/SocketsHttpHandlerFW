@@ -1518,6 +1518,18 @@ namespace System.Net.Http
 
             headerListSize += WriteHeaderCollection(request, request.Headers, ref headerBuffer);
 
+            if (_pool.Settings._useCookies)
+            {
+                string cookiesFromContainer = _pool.Settings._cookieContainer!.GetCookieHeader(request.RequestUri);
+                if (cookiesFromContainer != string.Empty)
+                {
+                    WriteBytes(KnownHeaders.Cookie.Http2EncodedName, ref headerBuffer);
+                    Encoding? cookieEncoding = _pool.Settings._requestHeaderEncodingSelector?.Invoke(KnownHeaders.Cookie.Name, request);
+                    WriteLiteralHeaderValue(cookiesFromContainer, cookieEncoding, ref headerBuffer);
+                    headerListSize += HttpKnownHeaderNames.Cookie.Length + HeaderField.RfcOverhead;
+                }
+            }
+
             if (request.Content == null)
             {
                 // Write out Content-Length: 0 header to indicate no body,
