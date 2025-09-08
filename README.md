@@ -11,6 +11,6 @@ Does **NOT** support:
 - Metrics, distributed tracing
 - Probably something else :shrug:
 
-Only supports HTTP/2:
+Only supports HTTP/2!
 - H2C (HTTP/2 over cleartext) works fine.
-- ALPN is not supported. For HTTP/2 over TLS, the server may need tweaks to accept HTTP/2 without negotiation. See the TestServer project in this repo.
+- ALPN is supported via a Lib.Harmony runtime patch of SslStream internals :)

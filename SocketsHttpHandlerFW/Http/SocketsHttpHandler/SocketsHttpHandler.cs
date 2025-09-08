@@ -17,6 +17,11 @@ namespace System.Net.Http.DoNotUseInProduction.TestingOnly
     [UnsupportedOSPlatform("browser")]
     public sealed class SocketsHttpHandler : HttpMessageHandler
     {
+        static SocketsHttpHandler()
+        {
+            FrameworkHttp2ALPNSslStreamPatch.Apply();
+        }
+
         private readonly HttpConnectionSettings _settings = new HttpConnectionSettings();
         private HttpMessageHandlerStage? _handler;
         private Task<HttpMessageHandlerStage>? _handlerChainSetupTask;

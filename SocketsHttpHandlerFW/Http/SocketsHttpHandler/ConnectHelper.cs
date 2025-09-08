@@ -40,6 +40,8 @@ namespace System.Net.Http
             {
                 if (async)
                 {
+                    FrameworkHttp2ALPNSslStreamPatch.UseInCurrentContext();
+
                     await sslStream.AuthenticateAsClientAsync(host).ConfigureAwait(false);
                 }
                 else
