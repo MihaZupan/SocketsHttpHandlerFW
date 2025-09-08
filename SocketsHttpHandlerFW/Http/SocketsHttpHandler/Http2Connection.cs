@@ -231,7 +231,7 @@ namespace System.Net.Http
                 // Processing the incoming frames before sending the client preface and SETTINGS is necessary when using a NamedPipe as a transport.
                 // If the preface and SETTINGS coming from the server are not read first the below WriteAsync and the ProcessIncomingFramesAsync fall into a deadlock.
                 // Avoid capturing the initial request's ExecutionContext for the entire lifetime of the new connection.
-                using (ExecutionContext.SuppressFlow())
+                using (ExecutionContextEx.SuppressFlow())
                 {
                     _ = ProcessIncomingFramesAsync();
                 }
@@ -260,7 +260,7 @@ namespace System.Net.Http
             }
 
             // Avoid capturing the initial request's ExecutionContext for the entire lifetime of the new connection.
-            using (ExecutionContext.SuppressFlow())
+            using (ExecutionContextEx.SuppressFlow())
             {
                 _ = ProcessOutgoingFramesAsync();
             }
